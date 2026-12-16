@@ -1,0 +1,31 @@
+/* Theme tokens. Name, colors and logo are not final: change them here only. */
+:root {
+	--font-body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+	--color-bg: #ffffff;
+	--color-text: #1a1a1a;
+	--color-muted: #5c5c5c;
+	--color-ok-bg: #e6f4ea;
+	--color-warn-bg: #fdecea;
+	--space-2: 0.5rem;
+	--space-3: 0.75rem;
+	--space-4: 1rem;
+	--radius: 0.5rem;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--color-bg: #121212;
+		--color-text: #ececec;
+		--color-muted: #a0a0a0;
+		--color-ok-bg: #1e3a28;
+		--color-warn-bg: #4a1f1c;
+	}
+}
+
+body {
+	margin: 0;
+	font-family: var(--font-body);
+	background: var(--color-bg);
+	color: var(--color-text);
+	line-height: 1.5;
+}

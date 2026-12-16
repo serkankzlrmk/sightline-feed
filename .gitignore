@@ -39,3 +39,6 @@ dist/
 
 # Design docs and plans stay local
 docs/
+
+# Local editor/agent config
+.claude/

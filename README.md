@@ -11,7 +11,31 @@ countries I follow?" in about 30 seconds, including on weak connections.
 
 ## Status
 
-Early design. No runnable code yet.
+Early skeleton: a backend health check and a web page that shows it. The feed comes next.
+
+## Local development
+
+Requirements: Python 3.13 with [uv](https://docs.astral.sh/uv/), Node 22+.
+
+```bash
+make install
+cp .env.example .env   # optional, defaults work locally
+make dev-api           # backend on http://localhost:8000
+make dev-web           # web client on http://localhost:5173
+make test
+```
+
+The backend reads source data read-only from a local SQLite file
+(`data/sightline-slim.db` by default, set with `FEED_SOURCE_DB_PATH`). The `data/`
+folder is gitignored. Without that file the app still runs and the health check
+reports `degraded`.
+
+## Layout
+
+```
+backend/   FastAPI app (feed API, share pages, sync job) + pytest
+web/       SvelteKit client (web, PWA; store apps later via Capacitor)
+```
 
 ## Principles
 
