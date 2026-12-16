@@ -43,6 +43,19 @@ def test_source_is_opened_read_only(tmp_path):
 
 def test_health_endpoint_degraded_without_source(tmp_path, monkeypatch):
     monkeypatch.setattr(main.settings, "source_db_path", tmp_path / "missing.db")
-    resp = TestClient(main.app).get("/health")
+    monkeypatch.setattr(main.settings, "db_path", tmp_path / "feed.db")
+    with TestClient(main.app) as client:
+        resp = client.get("/health")
     assert resp.status_code == 200
     assert resp.json()["status"] == "degraded"
+
+
+def test_startup_creates_feed_db(tmp_path, monkeypatch):
+    source = tmp_path / "source.db"
+    make_source_db(source)
+    monkeypatch.setattr(main.settings, "source_db_path", source)
+    monkeypatch.setattr(main.settings, "db_path", tmp_path / "feed.db")
+    with TestClient(main.app) as client:
+        body = client.get("/health").json()
+    assert body["status"] == "ok"
+    assert body["feed_db"] == {"ok": True, "schema_version": 1, "cards": 0}
