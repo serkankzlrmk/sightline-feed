@@ -2,7 +2,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
+from app.api import router
 from app.config import get_settings
 from app.db import connect, migrate
 from app.source import source_status
@@ -22,6 +24,8 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Sightline Feed API", version="0.1.0", lifespan=lifespan)
+app.include_router(router)
+app.add_middleware(GZipMiddleware, minimum_size=1000)  # weak connections: compress JSON
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
