@@ -20,8 +20,12 @@ class Settings(BaseSettings):
     source_db_path: Path = REPO_ROOT / "data" / "sightline-slim.db"
     # Origins allowed to call the API from a browser (the web client in dev).
     cors_origins: list[str] = ["http://localhost:5173"]
+    # Secret for hashing device ids into voter hashes. Empty: a random one is
+    # created once in voter_secret_path (keep that file out of backups you share).
+    voter_secret: str = ""
+    voter_secret_path: Path = REPO_ROOT / "data" / "voter-secret"
 
-    @field_validator("db_path", "source_db_path")
+    @field_validator("db_path", "source_db_path", "voter_secret_path")
     @classmethod
     def _relative_to_repo_root(cls, value: Path) -> Path:
         """Relative paths in .env mean 'from the repo root', whatever the working dir."""

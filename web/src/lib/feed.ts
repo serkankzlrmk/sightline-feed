@@ -16,6 +16,7 @@ export type Card = {
 	trust_label: 'official' | 'context' | 'unverified';
 	license_policy: 'full' | 'quote_only' | 'link_only';
 	summary_available: boolean;
+	like_count: number;
 	source_url: string | null;
 	source_redirect: string;
 };
@@ -128,4 +129,30 @@ export function updatedLabel(value: string | null, now: Date = new Date()): stri
 /** Split countries into the ones shown on the card and the rest behind "+N". */
 export function splitCountries(countries: Country[], shown = 2) {
 	return { visible: countries.slice(0, shown), hidden: countries.slice(shown) };
+}
+
+/** "Today", "Yesterday", "3 days ago", else the date. Publication dates have no time. */
+export function publishedLabel(value: string | null, now: Date = new Date()): string | null {
+	if (!value) return null;
+	const day = Date.parse(`${value.slice(0, 10)}T00:00:00Z`);
+	if (Number.isNaN(day)) return null;
+	const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+	const days = Math.round((today - day) / 86400000);
+	if (days <= 0) return 'Today';
+	if (days === 1) return 'Yesterday';
+	if (days < 7) return `${days} days ago`;
+	return formatDate(value);
+}
+
+/** A stable hue per country, so each place keeps its own tint across cards. */
+export function countryHue(name: string | undefined): number {
+	if (!name) return 210;
+	let h = 0;
+	for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+	return h % 360;
+}
+
+/** Compact counts: 999, 1.2K, 15K. */
+export function compactCount(n: number): string {
+	return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 }

@@ -154,8 +154,7 @@
 
 <style>
 	.feed {
-		max-width: var(--feed-width);
-		margin: 0 auto;
+		margin: 0;
 	}
 	.state,
 	.end {
@@ -167,8 +166,13 @@
 		text-align: center;
 		color: var(--color-secondary);
 	}
+	.state,
+	.end {
+		min-height: 60dvh;
+		scroll-snap-align: end;
+	}
 	.state {
-		min-height: calc(100dvh - var(--header-height));
+		min-height: 100dvh;
 		justify-content: center;
 	}
 	.state p,

@@ -45,8 +45,7 @@
 }
 
 html {
-	scroll-snap-type: y proximity;
-	scroll-padding-top: var(--header-height);
+	scroll-snap-type: y mandatory;
 }
 
 @media (prefers-reduced-motion: no-preference) {

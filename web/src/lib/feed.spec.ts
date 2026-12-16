@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
 	activeFilterCount,
+	compactCount,
+	countryHue,
+	publishedLabel,
 	backendQuery,
 	filtersFromParams,
 	filtersToParams,
@@ -66,5 +69,26 @@ describe('display helpers', () => {
 		const { visible, hidden } = splitCountries(countries);
 		expect([...visible, ...hidden]).toEqual(countries);
 		expect(hidden).toHaveLength(2);
+	});
+});
+
+describe('story helpers', () => {
+	it('labels publication days', () => {
+		expect(publishedLabel('2026-12-16', NOW)).toBe('Today');
+		expect(publishedLabel('2026-12-15', NOW)).toBe('Yesterday');
+		expect(publishedLabel('2026-12-13', NOW)).toBe('3 days ago');
+		expect(publishedLabel('2026-12-01', NOW)).toBe('1 Dec 2026');
+		expect(publishedLabel(null, NOW)).toBeNull();
+	});
+
+	it('keeps a stable hue per country', () => {
+		expect(countryHue('Sudan')).toBe(countryHue('Sudan'));
+		expect(countryHue('Sudan')).not.toBe(countryHue('Chad'));
+		expect(countryHue(undefined)).toBe(210);
+	});
+
+	it('compacts counts', () => {
+		expect(compactCount(7)).toBe('7');
+		expect(compactCount(1234)).toBe('1.2K');
 	});
 });

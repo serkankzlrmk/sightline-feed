@@ -36,7 +36,8 @@ class Cursor:
 
 CARD_COLUMNS = """
     c.id, c.title, c.url, c.publisher, c.published_at, c.format_type, c.language,
-    c.quote, c.trust_label, c.license_policy, c.event_id, c.event_name
+    c.quote, c.trust_label, c.license_policy, c.event_id, c.event_name,
+    (SELECT COUNT(*) FROM likes l WHERE l.card_id = c.id) AS like_count
 """
 
 
@@ -140,6 +141,23 @@ def count_metric(conn: sqlite3.Connection, card_id: int, metric: str) -> None:
     )
 
 
+def card_exists(conn: sqlite3.Connection, card_id: int) -> bool:
+    return conn.execute("SELECT 1 FROM cards WHERE id = ?", [card_id]).fetchone() is not None
+
+
+def set_like(conn: sqlite3.Connection, card_id: int, voter_hash: str, liked: bool) -> int:
+    """Like or unlike (idempotent). Returns the card's like count afterwards."""
+    if liked:
+        conn.execute(
+            "INSERT OR IGNORE INTO likes (card_id, voter_hash) VALUES (?, ?)", [card_id, voter_hash]
+        )
+    else:
+        conn.execute(
+            "DELETE FROM likes WHERE card_id = ? AND voter_hash = ?", [card_id, voter_hash]
+        )
+    return conn.execute("SELECT COUNT(*) FROM likes WHERE card_id = ?", [card_id]).fetchone()[0]
+
+
 def _with_countries(conn: sqlite3.Connection, cards: list[dict]) -> list[dict]:
     if not cards:
         return cards
@@ -180,6 +198,7 @@ def to_public(card: dict) -> dict:
         "trust_label": card["trust_label"],
         "license_policy": card["license_policy"],
         "summary_available": not link_only,
+        "like_count": card["like_count"],
         "source_url": card["url"],
         "source_redirect": f"/r/{card['id']}",
     }

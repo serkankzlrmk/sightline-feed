@@ -7,10 +7,10 @@ from datetime import date
 from typing import Annotated
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from fastapi.responses import RedirectResponse
 
-from app import feed
+from app import feed, voters
 from app.config import get_settings
 from app.db import connect
 
@@ -143,3 +143,36 @@ def redirect_to_source(card_id: int, db: Db) -> RedirectResponse:
         raise HTTPException(404, "no source link")
     feed.count_metric(db, card_id, "source_click")
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store"})
+
+
+def _existing_card(db: sqlite3.Connection, card_id: int) -> None:
+    if not feed.card_exists(db, card_id):
+        raise HTTPException(404, "card not found")
+
+
+def _voter(device_id: str | None) -> str:
+    if not voters.valid_device_id(device_id):
+        raise HTTPException(400, "missing or invalid device id")
+    return voters.voter_hash(device_id)
+
+
+@router.put("/feed/v1/items/{card_id}/like")
+def like(card_id: int, db: Db, x_device_id: Annotated[str | None, Header()] = None) -> dict:
+    _existing_card(db, card_id)
+    count = feed.set_like(db, card_id, _voter(x_device_id), liked=True)
+    return {"liked": True, "like_count": count}
+
+
+@router.delete("/feed/v1/items/{card_id}/like")
+def unlike(card_id: int, db: Db, x_device_id: Annotated[str | None, Header()] = None) -> dict:
+    _existing_card(db, card_id)
+    count = feed.set_like(db, card_id, _voter(x_device_id), liked=False)
+    return {"liked": False, "like_count": count}
+
+
+@router.post("/feed/v1/items/{card_id}/share", status_code=204)
+def count_share(card_id: int, db: Db) -> Response:
+    """Aggregate share counter: no record of who shared or where."""
+    _existing_card(db, card_id)
+    feed.count_metric(db, card_id, "share")
+    return Response(status_code=204)
