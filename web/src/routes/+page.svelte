@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import FeedCard from '#lib/components/FeedCard.svelte';
@@ -26,42 +26,90 @@
 	let cursor: string | null = $state(null);
 	let loadingMore = $state(false);
 	let moreError = $state(false);
+
+	// Endless Reels continuation: once a filtered feed finishes, stream global reports below.
+	let beyondCards: Card[] = $state([]);
+	let beyondCursor: string | null = $state(null);
+	let beyondStarted = $state(false);
+	let loadingBeyond = $state(false);
+	let beyondError = $state(false);
+
 	let showHint = $state(false);
 	let filtersOpen = $state(false);
 	let sentinel: HTMLElement | undefined = $state();
 	// Server renders UTC; the browser switches to the reader's own time zone.
 	let timeZone = $state('UTC');
-	// Which card is on screen, so the header text stays readable on dark cards.
+	// Track active card so the header smoothly adapts when scrolled onto deep cards.
 	let current = $state(0);
+	let minimalHeader = $state(false);
 
 	const cards = $derived([...(data.page?.cards ?? []), ...extra]);
+	const seenIds = $derived(new Set(cards.map((c) => c.id)));
+	const uniqueBeyond = $derived(beyondCards.filter((c) => !seenIds.has(c.id)));
 	const updated = $derived(updatedAt(data.page?.freshness.data_as_of ?? null, timeZone));
-	const endStyle = $derived(depthStyle(cards.length));
+	const totalCount = $derived(cards.length + uniqueBeyond.length);
+	const caughtUpStyle = $derived(depthStyle(cards.length));
+	const endStyle = $derived(depthStyle(totalCount));
 	const activeCount = $derived(activeFilterCount(data.filters));
+	const showCaughtUp = $derived(activeCount > 0 && !cursor && cards.length > 0);
+	const headerDeep = $derived(cards.length > 0 && depthStyle(Math.min(current, totalCount)).deep);
 
-	// New filters → new first page from the server: reset the appended pages.
+	// New filters -> new first page from the server: reset appended pages and continuation.
 	$effect.pre(() => {
 		extra = [];
 		cursor = data.page?.next_cursor ?? null;
 		moreError = false;
+		beyondCards = [];
+		beyondCursor = null;
+		beyondStarted = false;
+		beyondError = false;
 	});
 
 	async function loadMore() {
-		if (!cursor || loadingMore) return;
-		loadingMore = true;
-		moreError = false;
+		if (cursor) {
+			if (loadingMore) return;
+			loadingMore = true;
+			moreError = false;
+			try {
+				const params = filtersToParams(data.filters);
+				params.set('cursor', cursor);
+				const res = await fetch(`/api/feed?${params}`);
+				if (!res.ok) throw new Error(String(res.status));
+				const page = (await res.json()) as FeedPage;
+				extra = [...extra, ...page.cards];
+				cursor = page.next_cursor;
+			} catch {
+				moreError = true;
+			} finally {
+				loadingMore = false;
+			}
+			return;
+		}
+
+		// Filtered feed ended: seamlessly continue into the latest global feed.
+		if (activeCount > 0 && (!beyondStarted || beyondCursor)) {
+			await loadBeyond();
+		}
+	}
+
+	async function loadBeyond() {
+		if (loadingBeyond) return;
+		loadingBeyond = true;
+		beyondError = false;
 		try {
-			const params = filtersToParams(data.filters);
-			params.set('cursor', cursor);
-			const res = await fetch(`/api/feed?${params}`);
+			const query = beyondCursor ? `?cursor=${encodeURIComponent(beyondCursor)}` : '';
+			const res = await fetch(`/api/feed${query}`);
 			if (!res.ok) throw new Error(String(res.status));
 			const page = (await res.json()) as FeedPage;
-			extra = [...extra, ...page.cards];
-			cursor = page.next_cursor;
+			const existing = new Set(beyondCards.map((c) => c.id));
+			const fresh = page.cards.filter((c) => !existing.has(c.id));
+			beyondCards = [...beyondCards, ...fresh];
+			beyondCursor = page.next_cursor;
+			beyondStarted = true;
 		} catch {
-			moreError = true;
+			beyondError = true;
 		} finally {
-			loadingMore = false;
+			loadingBeyond = false;
 		}
 	}
 
@@ -72,7 +120,19 @@
 
 	onMount(() => {
 		timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-		const track = () => (current = Math.round(window.scrollY / window.innerHeight));
+		let lastY = window.scrollY;
+		const track = () => {
+			const y = window.scrollY;
+			current = Math.round(y / window.innerHeight);
+			if (y < 40) {
+				minimalHeader = false;
+			} else if (y > lastY + 12) {
+				minimalHeader = true;
+			} else if (y < lastY - 12) {
+				minimalHeader = false;
+			}
+			lastY = y;
+		};
 		window.addEventListener('scroll', track, { passive: true });
 
 		// Filters live on the device. Restore them when the URL has none.
@@ -120,6 +180,20 @@
 	function clearFilters() {
 		applyFilters({ countries: [], theme: '', date: '' });
 	}
+
+	function backToTop() {
+		window.scrollTo({ top: 0, behavior: 'smooth' });
+	}
+
+	function refreshFeed(e: MouseEvent) {
+		e.preventDefault();
+		window.scrollTo({ top: 0, behavior: 'smooth' });
+		extra = [];
+		beyondCards = [];
+		beyondCursor = null;
+		beyondStarted = false;
+		void invalidateAll();
+	}
 </script>
 
 <svelte:head>
@@ -133,24 +207,76 @@
 <FeedHeader
 	{updated}
 	{activeCount}
-	deep={cards.length > 0 && depthStyle(Math.min(current, cards.length)).deep}
+	deep={headerDeep}
+	minimal={minimalHeader}
 	onFilters={() => (filtersOpen = true)}
+	onHome={refreshFeed}
 />
 
 <main class="feed" aria-label="Reports">
 	{#if data.error}
 		<div class="state" role="alert">
-			<p>The feed could not be loaded.</p>
+			<h2>The feed could not be loaded</h2>
+			<p>Check your connection and try again.</p>
 			<button type="button" class="button" onclick={() => location.reload()}>Try again</button>
 		</div>
 	{:else if cards.length === 0}
 		<div class="state">
-			<p>No reports match these filters.</p>
+			<h2>No reports match these filters</h2>
+			<p>Try widening the date range or clearing a filter to see the latest reports.</p>
 			<button type="button" class="button" onclick={clearFilters}>Clear filters</button>
 		</div>
 	{:else}
 		{#each cards as card, i (card.id)}
 			<FeedCard {card} index={i} hint={i === 0 && showHint} />
+		{/each}
+
+		{#if showCaughtUp}
+			<section
+				class="caught-up"
+				class:deep={caughtUpStyle.deep}
+				style={caughtUpStyle.vars}
+				aria-label="End of filtered reports"
+			>
+				<div class="caught-up-inner">
+					<span class="check" aria-hidden="true">
+						<svg viewBox="0 0 24 24" width="20" height="20">
+							<path
+								d="m5 12.5 4.5 4.5L19 7.5"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+							/>
+						</svg>
+					</span>
+					<h2>You're up to date</h2>
+					<p>
+						You've read all reports matching your filters. Keep scrolling for the latest global
+						reports.
+					</p>
+					<div class="caught-up-actions">
+						<button type="button" class="button" onclick={clearFilters}>Clear filters</button>
+					</div>
+				</div>
+				<p class="continue-cue" aria-hidden="true">
+					<svg viewBox="0 0 24 24" width="16" height="16">
+						<path
+							d="m6 9 6 6 6-6"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.8"
+							stroke-linecap="round"
+						/>
+					</svg>
+					Latest global reports below
+				</p>
+			</section>
+		{/if}
+
+		{#each uniqueBeyond as card, j (card.id)}
+			<FeedCard {card} index={cards.length + j} />
 		{/each}
 
 		<div
@@ -160,16 +286,18 @@
 			style={endStyle.vars}
 			aria-live="polite"
 		>
-			{#if loadingMore}
-				<p>Loading more reports…</p>
-			{:else if moreError}
-				<p>More reports could not be loaded.</p>
+			{#if loadingMore || loadingBeyond}
+				<p class="end-note">Loading more reports…</p>
+			{:else if moreError || beyondError}
+				<p class="end-note">More reports could not be loaded.</p>
 				<button type="button" class="button" onclick={() => void loadMore()}>Try again</button>
-			{:else if !cursor}
-				<p>You have reached the end.</p>
+			{:else if !cursor && (!activeCount || (beyondStarted && !beyondCursor))}
+				<h2>You're up to date</h2>
+				<p class="end-note">No newer reports right now.</p>
+				<button type="button" class="button" onclick={backToTop}>Back to top</button>
 			{/if}
 			<p class="end-links">
-				<a href={resolve('/feedback')}>Send feedback</a> ·
+				<a href={resolve('/feedback')}>Send feedback</a>
 				<a href={resolve('/terms')}>How this works</a>
 			</p>
 		</div>
@@ -183,54 +311,118 @@
 		margin: 0;
 	}
 	.state,
+	.caught-up,
 	.end {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
+		justify-content: center;
 		gap: var(--space-3);
-		padding: var(--space-6) var(--space-4);
+		padding: calc(var(--header-height) + var(--space-6)) var(--space-5) var(--space-6);
 		text-align: center;
 		color: var(--color-secondary);
 	}
-	.state,
+	.state {
+		min-height: 100dvh;
+	}
+	.caught-up {
+		position: relative;
+		height: 100dvh;
+		min-height: 32rem;
+		scroll-snap-align: start;
+		scroll-snap-stop: always;
+		background: linear-gradient(to bottom, var(--bg-top), var(--bg-bottom));
+		border-top: 1px solid var(--color-border);
+		border-bottom: 1px solid var(--color-border);
+	}
+	.caught-up-inner {
+		display: grid;
+		justify-items: center;
+		gap: var(--space-3);
+		max-width: 24rem;
+	}
+	.check {
+		display: grid;
+		place-items: center;
+		width: 40px;
+		height: 40px;
+		border-radius: 999px;
+		border: 1px solid var(--color-border);
+		color: var(--color-accent);
+	}
+	.caught-up-actions {
+		margin-top: var(--space-2);
+	}
+	.continue-cue {
+		position: absolute;
+		bottom: max(var(--space-5), env(safe-area-inset-bottom));
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-1);
+		margin: 0;
+		font-size: 0.8125rem;
+		color: var(--color-muted);
+	}
+	h2 {
+		margin: 0;
+		font-family: var(--font-display);
+		font-size: 1.75rem;
+		font-weight: 600;
+		line-height: 1.15;
+		letter-spacing: -0.015em;
+		color: var(--color-text);
+	}
+	.state p,
+	.caught-up p,
+	.end-note {
+		margin: 0;
+		max-width: 24rem;
+		font-size: 0.9375rem;
+		line-height: 1.5;
+	}
+	.end {
+		min-height: 55dvh;
+		scroll-snap-align: end;
+		background: var(--bg-top);
+	}
+	.caught-up.deep,
+	.end.deep {
+		--color-bg: #0e1014;
+		--color-surface: #171a21;
+		--color-text: #f4f1ea;
+		--color-secondary: #9a9da6;
+		--color-muted: #767a84;
+		--color-accent: #f2a11f;
+		--color-border: #282c36;
+	}
 	.end-links {
-		font-size: 0.875rem;
+		display: flex;
+		gap: var(--space-4);
+		margin: var(--space-3) 0 0;
+		font-size: 0.8125rem;
+		color: var(--color-muted);
 	}
 	.end-links a {
 		color: inherit;
-	}
-	.end {
-		min-height: 60dvh;
-		scroll-snap-align: end;
-	}
-	.end {
-		background: var(--bg-top-light);
-	}
-	.end.deep {
-		color: #b9c6d1;
-	}
-	@media (prefers-color-scheme: dark) {
-		.end {
-			background: var(--bg-top-dark);
-			color: #b9c6d1;
-		}
-	}
-	.state {
-		min-height: 100dvh;
-		justify-content: center;
-	}
-	.state p,
-	.end p {
-		margin: 0;
+		text-underline-offset: 3px;
 	}
 	.button {
 		min-height: var(--tap);
 		padding: 0 var(--space-5);
-		border: 1px solid var(--color-accent);
-		border-radius: 12px;
-		background: var(--color-accent-soft);
-		color: var(--color-accent);
-		font-weight: 700;
+		border: 1px solid var(--color-border);
+		border-radius: 999px;
+		background: var(--color-surface);
+		color: var(--color-text);
+		font-size: 0.9375rem;
+		font-weight: 600;
 		cursor: pointer;
+		transition:
+			border-color 0.15s ease,
+			background-color 0.15s ease;
+	}
+	.button:hover {
+		border-color: var(--color-text);
+		background: var(--color-text);
+		color: var(--color-bg);
 	}
 </style>

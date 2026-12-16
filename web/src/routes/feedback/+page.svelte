@@ -105,7 +105,9 @@
 	}
 	h1 {
 		margin: var(--space-4) 0 var(--space-3);
-		font-size: clamp(1.9rem, 8vw, 2.6rem);
+		font-family: var(--font-display);
+		font-size: clamp(2rem, 8vw, 2.75rem);
+		font-weight: 600;
 		line-height: 1.1;
 		letter-spacing: -0.02em;
 	}

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
 	import type { Capsule } from '#lib/feed.ts';
 
 	let { capsule, compact = false }: { capsule: Capsule; compact?: boolean } = $props();
@@ -14,11 +13,6 @@
 			</div>
 		{/each}
 	</dl>
-	<p class="label">
-		<span aria-hidden="true">✦</span> Picked by AI and can be wrong.
-		<strong>Check them in the report before you use them.</strong>
-		<a href={resolve('/terms')}>How this works</a>
-	</p>
 </section>
 
 <style>
@@ -28,26 +22,38 @@
 	}
 	dl {
 		display: grid;
-		gap: var(--space-3);
+		gap: 0.625rem;
 		margin: 0;
 	}
 	.row {
 		display: grid;
-		gap: 2px;
-		padding-left: var(--space-3);
-		border-left: 3px solid var(--kicker);
+		grid-template-columns: minmax(4.5rem, 6rem) 1fr;
+		gap: var(--space-3);
+		align-items: baseline;
 	}
 	dt {
-		font-size: 0.6875rem;
-		font-weight: 800;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--kicker);
+		position: relative;
+		padding-left: 0.75rem;
+		font-size: 0.8125rem;
+		font-weight: 500;
+		line-height: 1.45;
+		color: var(--color-secondary);
+	}
+	dt::before {
+		content: '';
+		position: absolute;
+		left: 0;
+		top: 0.52em;
+		width: 4px;
+		height: 4px;
+		border-radius: 999px;
+		background: var(--color-muted);
 	}
 	dd {
 		margin: 0;
-		font-size: 1.0625rem;
+		font-size: 0.9375rem;
 		line-height: 1.4;
+		color: var(--color-text);
 		display: -webkit-box;
 		-webkit-line-clamp: 3;
 		line-clamp: 3;
@@ -57,24 +63,16 @@
 	.compact dd {
 		-webkit-line-clamp: 2;
 		line-clamp: 2;
-		font-size: 1rem;
+		font-size: 0.9375rem;
 	}
 	.compact,
 	.compact dl {
 		gap: var(--space-2);
 	}
-	.label {
-		margin: 0;
-		font-size: 0.75rem;
-		line-height: 1.45;
-		color: var(--ink-2);
-	}
-	.label strong {
-		color: var(--ink);
-		font-weight: 800;
-	}
-	.label a {
-		color: inherit;
-		text-underline-offset: 2px;
+	@media (max-width: 340px) {
+		.row {
+			grid-template-columns: 1fr;
+			gap: 2px;
+		}
 	}
 </style>

@@ -103,10 +103,11 @@ describe('depth', () => {
 		expect(depth(1000)).toBeLessThanOrEqual(1);
 	});
 
-	it('switches to light text once, and stays there', () => {
-		const deep = Array.from({ length: 60 }, (_, i) => depthStyle(i).deep);
-		const first = deep.indexOf(true);
+	it('switches to light ink once, and stays there', () => {
+		const styles = Array.from({ length: 60 }, (_, i) => depthStyle(i));
+		const first = styles.findIndex((s) => s.deep);
 		expect(first).toBeGreaterThan(3);
-		expect(deep.slice(first).every(Boolean)).toBe(true);
+		expect(styles.slice(first).every((s) => s.deep)).toBe(true);
+		expect(styles[0].vars).toContain('--bg-top:');
 	});
 });

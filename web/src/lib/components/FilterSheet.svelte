@@ -49,7 +49,6 @@
 			search = '';
 			themeSearch = '';
 			dialog.showModal();
-			searchInput?.focus();
 			if (!options) void loadOptions();
 		}
 	});
@@ -153,12 +152,19 @@
 				<section class="group" aria-labelledby="country-label">
 					<label id="country-label" class="legend" for="country-search">Country</label>
 					<div class="search-box">
-						<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-							<circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2" />
+						<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+							<circle
+								cx="11"
+								cy="11"
+								r="6.5"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="1.8"
+							/>
 							<path
 								d="m16 16 4.5 4.5"
 								stroke="currentColor"
-								stroke-width="2"
+								stroke-width="1.8"
 								stroke-linecap="round"
 							/>
 						</svg>
@@ -280,7 +286,7 @@
 		align-items: center;
 		gap: var(--space-2);
 		padding: 0 var(--space-3);
-		border: 2px solid var(--color-border);
+		border: 1.5px solid var(--color-border);
 		border-radius: 12px;
 		background: var(--color-bg);
 		color: var(--color-secondary);
@@ -412,7 +418,10 @@
 	}
 	h2 {
 		margin: 0;
-		font-size: 1.125rem;
+		font-family: var(--font-display);
+		font-size: 1.35rem;
+		font-weight: 600;
+		letter-spacing: -0.015em;
 	}
 	.body {
 		overflow-y: auto;
@@ -442,10 +451,10 @@
 		flex: 1;
 		max-width: 14rem;
 		border: none;
-		border-radius: 12px;
-		background: var(--color-accent);
-		color: var(--color-surface);
-		font-weight: 700;
+		border-radius: 999px;
+		background: var(--color-text);
+		color: var(--color-bg);
+		font-weight: 600;
 		cursor: pointer;
 	}
 	.count {

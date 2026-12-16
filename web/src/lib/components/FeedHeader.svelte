@@ -1,35 +1,41 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { SIGHTLINE_URL } from '#lib/brand.ts';
+	import { SIGHTLINE_APP_URL } from '#lib/brand.ts';
 
 	let {
 		updated = null,
 		activeCount = 0,
 		deep = false,
-		onFilters
+		minimal = false,
+		onFilters,
+		onHome
 	}: {
 		updated?: string | null;
 		activeCount?: number;
-		/** Light text, for the dark backgrounds deep in the feed. */
+		/** Light ink and obsidian glass when scrolled onto deep cards. */
 		deep?: boolean;
+		/** While scrolling down, fade header text/links away so only the logo stays. */
+		minimal?: boolean;
 		onFilters?: (e: MouseEvent) => void;
+		onHome?: (e: MouseEvent) => void;
 	} = $props();
 </script>
 
-<header class="header" class:deep>
+<header class="header" class:deep class:minimal>
 	<div class="bar">
-		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- external link -->
-		<a href={SIGHTLINE_URL} class="brand" rel="noopener" target="_blank">
-			<img src="/brand/logo.webp" alt="" width="34" height="34" />
-			<span class="visually-hidden">Sightline (opens in a new tab)</span>
+		<a href={resolve('/')} class="brand" onclick={onHome}>
+			<img class="brand-mark" src="/brand/logo.webp" alt="" width="30" height="30" />
+			<span class="brand-home">
+				<span class="name">Sightline Feed</span>
+				{#if onFilters}
+					<span class="updated">
+						{#if updated}{updated}{:else}Update time unavailable{/if}
+					</span>
+				{/if}
+			</span>
 		</a>
-		{#if onFilters}
-			<p class="updated">
-				{#if updated}<span class="label">Updated</span> {updated}{:else}Update time unavailable{/if}
-			</p>
-		{/if}
+
 		<div class="right">
-			<a class="connect" href={resolve('/connect')}>Connect AI</a>
 			{#if onFilters}
 				<button
 					type="button"
@@ -38,20 +44,29 @@
 					aria-label={activeCount ? `Filters, ${activeCount} active` : 'Filters'}
 					onclick={onFilters}
 				>
-					<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+					<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
 						<path
-							d="M4 6h16M7 12h10M10 18h4"
+							d="M4 7h10M18 7h2M4 17h4M12 17h8"
 							fill="none"
 							stroke="currentColor"
-							stroke-width="2"
+							stroke-width="1.75"
 							stroke-linecap="round"
 						/>
+						<circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.75" />
+						<circle cx="10" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.75" />
 					</svg>
 					{#if activeCount}
 						<span class="badge" aria-hidden="true">{activeCount}</span>
 					{/if}
 				</button>
 			{/if}
+
+			<a class="nav-link" href={resolve('/connect')}>Connect</a>
+			<span class="nav-sep" aria-hidden="true"></span>
+			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- external link -->
+			<a class="nav-link" href={SIGHTLINE_APP_URL} rel="noopener" target="_blank">
+				App<span class="visually-hidden"> (opens Sightline App in a new tab)</span>
+			</a>
 		</div>
 	</div>
 </header>
@@ -61,70 +76,102 @@
 		position: fixed;
 		inset: 0 0 auto;
 		z-index: 10;
-		--ink: #14202b;
 		padding-top: env(safe-area-inset-top);
-		color: var(--ink);
-		transition: color 0.3s;
+		color: var(--color-text);
+		background: color-mix(in srgb, var(--color-bg) 88%, transparent);
+		backdrop-filter: blur(12px);
+		-webkit-backdrop-filter: blur(12px);
+		border-bottom: 1px solid var(--color-border);
+		transition:
+			color 0.3s ease,
+			background-color 0.3s ease,
+			border-color 0.3s ease;
 	}
 	.header.deep {
-		--ink: #f2f6f9;
+		--color-bg: #0e1014;
+		--color-surface: #171a21;
+		--color-text: #f4f1ea;
+		--color-secondary: #9a9da6;
+		--color-muted: #767a84;
+		--color-accent: #f2a11f;
+		--color-border: #252932;
 	}
-	@media (prefers-color-scheme: dark) {
-		.header {
-			--ink: #f2f6f9;
-		}
+	.header.minimal {
+		background: transparent;
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+		border-bottom-color: transparent;
+		pointer-events: none;
+	}
+	.header.minimal .brand {
+		pointer-events: auto;
+	}
+	.header.minimal .brand-home,
+	.header.minimal .right {
+		opacity: 0;
+		transform: translateY(-4px);
+		pointer-events: none;
 	}
 	.bar {
 		height: var(--header-height);
-		max-width: 40rem;
+		max-width: var(--feed-width);
 		margin: 0 auto;
-		padding: 0 var(--space-4);
+		padding: 0 var(--space-3);
 		display: flex;
 		align-items: center;
-		gap: var(--space-3);
+		gap: var(--space-2);
 	}
 	.brand {
-		display: flex;
+		display: inline-flex;
 		align-items: center;
+		gap: 0.55rem;
 		min-height: var(--tap);
+		min-width: 0;
+		color: inherit;
+		text-decoration: none;
 	}
-	.brand img {
+	.brand-mark {
 		display: block;
-		border-radius: 8px;
+		width: 30px;
+		height: 30px;
+		object-fit: contain;
+		flex-shrink: 0;
+	}
+	.brand-home {
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
+		min-width: 0;
+		gap: 1px;
+		transition:
+			opacity 0.22s ease,
+			transform 0.22s ease;
+	}
+	.name {
+		font-size: 0.9375rem;
+		font-weight: 600;
+		line-height: 1.15;
+		letter-spacing: -0.01em;
+		white-space: nowrap;
 	}
 	.updated {
-		min-width: 0;
-		margin: 0;
-		font-size: 0.75rem;
-		line-height: 1.25;
+		font-size: 0.72rem;
+		line-height: 1.2;
+		color: var(--color-muted);
 		font-variant-numeric: tabular-nums;
-		opacity: 0.85;
-	}
-	.label {
-		display: block;
-		font-weight: 700;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-		font-size: 0.6875rem;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.right {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
+		gap: var(--space-1);
 		margin-left: auto;
-	}
-	.connect {
-		display: inline-flex;
-		align-items: center;
-		min-height: var(--tap);
-		padding: 0 var(--space-3);
-		border-radius: 999px;
-		font-size: 0.875rem;
-		font-weight: 700;
-		white-space: nowrap;
-		text-decoration: none;
-		color: var(--ink);
-		background: color-mix(in srgb, var(--ink) 10%, transparent);
+		flex-shrink: 0;
+		transition:
+			opacity 0.22s ease,
+			transform 0.22s ease;
 	}
 	.filters {
 		position: relative;
@@ -134,23 +181,54 @@
 		height: var(--tap);
 		border: none;
 		border-radius: 999px;
-		background: color-mix(in srgb, var(--ink) 10%, transparent);
-		color: var(--ink);
+		background: transparent;
+		color: var(--color-secondary);
 		cursor: pointer;
+		transition:
+			color 0.15s ease,
+			background-color 0.15s ease;
+	}
+	.filters:hover {
+		color: var(--color-text);
+		background: color-mix(in srgb, var(--color-text) 6%, transparent);
 	}
 	.badge {
 		position: absolute;
-		top: -4px;
-		right: -4px;
-		min-width: 1.25rem;
-		height: 1.25rem;
-		padding: 0 0.3rem;
+		top: 5px;
+		right: 4px;
+		min-width: 1.1rem;
+		height: 1.1rem;
+		padding: 0 0.25rem;
 		border-radius: 999px;
-		font-size: 0.75rem;
+		font-size: 0.6875rem;
 		font-weight: 700;
-		line-height: 1.25rem;
+		line-height: 1.1rem;
 		text-align: center;
-		color: var(--color-surface);
+		color: #ffffff;
 		background: var(--color-accent);
+	}
+	.nav-link {
+		display: inline-flex;
+		align-items: center;
+		min-height: var(--tap);
+		padding: 0 0.375rem;
+		border: none;
+		background: none;
+		color: var(--color-text);
+		font-size: 0.8125rem;
+		font-weight: 600;
+		white-space: nowrap;
+		text-decoration: none;
+		text-underline-offset: 4px;
+		transition: color 0.15s ease;
+	}
+	.nav-link:hover {
+		color: var(--color-accent);
+		text-decoration: underline;
+	}
+	.nav-sep {
+		width: 1px;
+		height: 12px;
+		background: var(--color-border);
 	}
 </style>

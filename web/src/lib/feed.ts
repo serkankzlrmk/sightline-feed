@@ -143,31 +143,38 @@ export function updatedAt(
 	return `${get('day')} ${get('month')}${year}, ${get('hour')}:${get('minute')} ${get('timeZoneName')}`;
 }
 
-// ---- Depth: the feed gets darker the further down you read, like diving -------
+// ---- Depth: starts warm neutral light, deepens smoothly as you scroll down ---
 
 /** 0 at the first card, approaching 1 deep in the feed. */
 export function depth(index: number): number {
 	return 1 - Math.exp(-Math.max(0, index) / 14);
 }
 
-const SWITCH = 0.45; // light scheme: dark text above this depth, light text below
+const SWITCH = 0.42; // dark charcoal ink above this depth, warm paper ink below
 
-function lightness(d: number): number {
-	// Skip the mid band where neither dark nor light text has enough contrast.
-	return d < SWITCH ? 96 - (34 * d) / SWITCH : 44 - (34 * (d - SWITCH)) / (1 - SWITCH);
+function surfaceColor(d: number): string {
+	if (d < SWITCH) {
+		const t = d / SWITCH;
+		// Warm archival paper (#F8F7F4) -> deeper warm stone (#CCC6BA), always crisp for dark ink.
+		const sat = 20 - 8 * t;
+		const light = 97.6 - 20.6 * t;
+		return `hsl(38 ${sat.toFixed(1)}% ${light.toFixed(1)}%)`;
+	}
+	const t = (d - SWITCH) / (1 - SWITCH);
+	// Skip the low-contrast mid-gray band: step cleanly into editorial charcoal -> matte obsidian.
+	const sat = 12 + 6 * t;
+	const light = 22 - 15 * t;
+	return `hsl(222 ${sat.toFixed(1)}% ${light.toFixed(1)}%)`;
 }
 
-/** CSS variables for a card's background in both schemes, and whether text must be light. */
+/** CSS variables for a card's background and whether text must switch to light ink. */
 export function depthStyle(index: number) {
 	const top = depth(index);
 	const bottom = depth(index + 1);
-	const hue = (d: number) => Math.round(195 + 33 * d);
-	const light = (d: number) => `hsl(${hue(d)} 55% ${lightness(d).toFixed(1)}%)`;
-	const dark = (d: number) => `hsl(${hue(d)} 50% ${(24 - 18 * d).toFixed(1)}%)`;
-	// Within one card, never cross the text-colour switch.
-	const bottomLight = top < SWITCH ? Math.min(bottom, SWITCH - 0.001) : bottom;
+	// Never cross the ink-contrast switch inside a single card.
+	const bottomClamped = top < SWITCH ? Math.min(bottom, SWITCH - 0.001) : bottom;
 	return {
-		vars: `--bg-top-light: ${light(top)}; --bg-bottom-light: ${light(bottomLight)}; --bg-top-dark: ${dark(top)}; --bg-bottom-dark: ${dark(bottom)}`,
+		vars: `--bg-top: ${surfaceColor(top)}; --bg-bottom: ${surfaceColor(bottomClamped)}`,
 		deep: top >= SWITCH
 	};
 }

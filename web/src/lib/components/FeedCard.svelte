@@ -29,11 +29,11 @@
 	let likeCount = $derived(card.like_count);
 	let busy = $state(false);
 	let notice = $state('');
-	// Key facts show only when the reader asks. A stored capsule comes with the card,
-	// so it opens at once; otherwise it is generated (once, for everyone) on the first tap.
+	// Stored key facts open right away; otherwise the reader can tap to generate them.
 	let capsule = $derived<Capsule | null>(card.summary);
 	let summaryState = $state<'idle' | 'loading' | 'failed' | 'quota' | 'busy'>('idle');
-	let showFacts = $state(false);
+	let userFactsToggle = $state<boolean | null>(null);
+	const showFacts = $derived(userFactsToggle ?? Boolean(capsule));
 	// Feedback on key facts is asked only after the reader opened the report and spent
 	// a while there (the server enforces the same rule; this just avoids asking early).
 	const MIN_READ_MS = 20_000;
@@ -89,11 +89,11 @@
 	const split = $derived(splitCountries(card.countries, 1));
 	const look = $derived(depthStyle(index));
 	const when = $derived(publishedLabel(card.published_at));
-	const byline = $derived(
-		[card.publisher, when, card.language?.toUpperCase()].filter(Boolean).join(' · ')
+	const bylineParts = $derived(
+		[card.publisher, when, card.language?.toUpperCase()].filter((v): v is string => Boolean(v))
 	);
 	const titleId = $derived(`card-${card.id}-title`);
-	const size = $derived(card.title.length > 110 ? 'long' : card.title.length > 60 ? 'mid' : '');
+	const size = $derived(card.title.length > 110 ? 'long' : card.title.length > 65 ? 'mid' : '');
 	const sourceHref = $derived(resolve('/r/[id]', { id: String(card.id) }));
 
 	async function toggleLike() {
@@ -146,11 +146,11 @@
 
 	async function toggleFacts() {
 		if (showFacts) {
-			showFacts = false;
+			userFactsToggle = false;
 			return;
 		}
 		if (capsule) {
-			showFacts = true;
+			userFactsToggle = true;
 			maybeAskFeedback();
 			return;
 		}
@@ -169,7 +169,7 @@
 				const body = (await res.json()) as SummaryResult;
 				if (body.status === 'published' && body.capsule) {
 					capsule = body.capsule;
-					showFacts = true;
+					userFactsToggle = true;
 					summaryState = 'idle';
 					maybeAskFeedback();
 					return;
@@ -191,175 +191,290 @@
 		notice = text;
 		setTimeout(() => (notice = ''), 2500);
 	}
+
+	// Horizontal swipe between Summary (left tab) and Excerpt (right tab), without fighting vertical Reels scroll.
+	const SWIPE_THRESHOLD = 44;
+	let touchStartX = 0;
+	let touchStartY = 0;
+	let swipeAxis = $state<'none' | 'x' | 'y'>('none');
+	let dragX = $state(0);
+
+	function canSwipeTabs(): boolean {
+		return Boolean(card.summary_available && card.quote && summaryState !== 'loading');
+	}
+
+	function onBodyTouchStart(e: TouchEvent) {
+		if (!canSwipeTabs() || e.touches.length !== 1) return;
+		touchStartX = e.touches[0].clientX;
+		touchStartY = e.touches[0].clientY;
+		swipeAxis = 'none';
+		dragX = 0;
+	}
+
+	function onBodyTouchMove(e: TouchEvent) {
+		if (!canSwipeTabs() || e.touches.length !== 1) return;
+		const dx = e.touches[0].clientX - touchStartX;
+		const dy = e.touches[0].clientY - touchStartY;
+		if (swipeAxis === 'none') {
+			if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+			swipeAxis = Math.abs(dx) > Math.abs(dy) * 1.25 ? 'x' : 'y';
+		}
+		if (swipeAxis !== 'x') return;
+		// Allow slight rubber-band feedback only in the direction of the other tab.
+		const towardOther = showFacts ? dx < 0 : dx > 0;
+		dragX = towardOther ? Math.max(-72, Math.min(72, dx * 0.45)) : dx * 0.12;
+	}
+
+	function onBodyTouchEnd(e: TouchEvent) {
+		if (swipeAxis === 'x' && e.changedTouches.length) {
+			const dx = e.changedTouches[0].clientX - touchStartX;
+			if (showFacts && dx < -SWIPE_THRESHOLD) {
+				userFactsToggle = false;
+			} else if (!showFacts && dx > SWIPE_THRESHOLD) {
+				void toggleFacts();
+			}
+		}
+		swipeAxis = 'none';
+		dragX = 0;
+	}
 </script>
 
 <article class="story" class:deep={look.deep} style={look.vars} aria-labelledby={titleId}>
-	<div class="content" class:busy={showFacts && feedback !== 'hidden'}>
-		<p class="kicker">
-			{#each showAllCountries ? card.countries : split.visible as country, i (country.name)}
-				{#if i > 0}<span aria-hidden="true">, </span>{/if}<span>{country.name}</span>
-			{/each}
-			{#if split.hidden.length}
-				<button
-					type="button"
-					class="more"
-					aria-expanded={showAllCountries}
-					onclick={() => (showAllCountries = !showAllCountries)}
-				>
-					{showAllCountries ? 'less' : `+${split.hidden.length}`}
-					<span class="visually-hidden">
-						{showAllCountries
-							? 'countries'
-							: `more countries: ${split.hidden.map((c) => c.name).join(', ')}`}
-					</span>
-				</button>
+	<div class="stage">
+		<div class="content" class:busy={showFacts && feedback !== 'hidden'}>
+			<p class="kicker">
+				<span class="countries">
+					{#each showAllCountries ? card.countries : split.visible as country, i (country.name)}
+						{#if i > 0}<span aria-hidden="true">, </span>{/if}<span>{country.name}</span>
+					{/each}
+					{#if split.hidden.length}
+						<button
+							type="button"
+							class="more"
+							aria-expanded={showAllCountries}
+							onclick={() => (showAllCountries = !showAllCountries)}
+						>
+							{showAllCountries ? 'less' : `+${split.hidden.length}`}
+							<span class="visually-hidden">
+								{showAllCountries
+									? 'countries'
+									: `more countries: ${split.hidden.map((c) => c.name).join(', ')}`}
+							</span>
+						</button>
+					{/if}
+				</span>
+				{#if card.format_type}
+					<span class="format">{card.format_type}</span>
+				{/if}
+			</p>
+
+			<h2 id={titleId} class="title {size}">{card.title}</h2>
+
+			{#if bylineParts.length}
+				<p class="byline">
+					{#each bylineParts as part, i (i)}
+						<span>{part}</span>
+					{/each}
+				</p>
 			{/if}
-			{#if card.format_type}
-				<span class="format"><span aria-hidden="true">·</span> {card.format_type}</span>
-			{/if}
-		</p>
 
-		<h2 id={titleId} class="title {size}">{card.title}</h2>
-
-		{#if byline}
-			<p class="byline">{byline}</p>
-		{/if}
-
-		{#if showFacts && capsule}
-			<SummaryCapsule {capsule} compact={['ask', 'wrong', 'sending'].includes(feedback)} />
-			{#if feedback !== 'hidden'}
-				<div class="feedback" aria-live="polite">
-					{#if feedback === 'ask' || feedback === 'sending'}
-						<p>You read the report. Do the key facts match it?</p>
-						<div class="choices" {@attach reveal}>
-							<button
-								type="button"
-								disabled={feedback === 'sending'}
-								onclick={() => sendVerdict('correct')}
-							>
-								Yes, they match
-							</button>
-							<button
-								type="button"
-								disabled={feedback === 'sending'}
-								onclick={() => (feedback = 'wrong')}
-							>
-								Something's wrong
-							</button>
-						</div>
-					{:else if feedback === 'wrong'}
-						<label for="note-{card.id}">What's wrong? (optional)</label>
-						<textarea
-							id="note-{card.id}"
-							bind:value={note}
-							maxlength="280"
-							rows="2"
-							placeholder="e.g. the figure is from last year"></textarea>
-						<div class="choices" {@attach reveal}>
-							<button type="button" onclick={() => sendVerdict('wrong')}>Send</button>
-							<button type="button" class="plain" onclick={() => (feedback = 'ask')}>Back</button>
-						</div>
-					{:else if feedback === 'thanks'}
-						<p {@attach reveal}>Thanks. Key facts that readers flag are pulled and checked.</p>
+			<!-- Editorial underline tabs: fixed above the body so nothing shifts on switch. -->
+			{#if card.summary_available}
+				<div class="tabs" aria-live="polite">
+					{#if summaryState === 'failed' || summaryState === 'busy'}
+						<p class="quiet-note">
+							{summaryState === 'busy'
+								? 'Too many requests from here. Try again in a few minutes.'
+								: 'Summary unavailable right now.'}
+						</p>
+						<button type="button" class="text-button" onclick={summarize}>Try again</button>
+					{:else if summaryState === 'quota' && !capsule}
+						<p class="quiet-note">
+							Summaries are paused for this month. The original report is one tap away.
+						</p>
 					{:else}
-						<p {@attach reveal}>Couldn't send that. Try again later.</p>
+						<button
+							type="button"
+							class="tab"
+							class:active={showFacts}
+							aria-pressed={showFacts}
+							disabled={summaryState === 'loading'}
+							onclick={() => {
+								if (!showFacts) void toggleFacts();
+							}}
+						>
+							{summaryState === 'loading' ? 'Preparing summary…' : 'Summary'}
+						</button>
+						{#if card.quote}
+							<button
+								type="button"
+								class="tab"
+								class:active={!showFacts}
+								aria-pressed={!showFacts}
+								disabled={summaryState === 'loading'}
+								onclick={() => {
+									if (showFacts) userFactsToggle = false;
+								}}
+							>
+								Excerpt
+							</button>
+						{/if}
 					{/if}
 				</div>
 			{/if}
-		{:else if card.quote}
-			<blockquote class="quote" lang={card.language ?? undefined}>
-				<p>{card.quote}</p>
-			</blockquote>
-		{/if}
 
-		<!-- While feedback is open it is the next step; the toggle comes back after. -->
-		{#if card.summary_available && !(showFacts && ['ask', 'wrong', 'sending'].includes(feedback))}
-			<div class="ask" aria-live="polite">
-				{#if summaryState === 'failed' || summaryState === 'busy'}
-					<p class="byline">
-						{summaryState === 'busy'
-							? 'Too many requests from here. Try again in a few minutes.'
-							: 'Key facts unavailable right now.'}
-					</p>
-					<button type="button" class="text-button" onclick={summarize}>Try again</button>
-				{:else if summaryState === 'quota' && !capsule}
-					<p class="byline">AI key facts are paused for this month. The source is one tap away.</p>
-				{:else}
-					<button
-						type="button"
-						class="summarize"
-						aria-expanded={showFacts}
-						disabled={summaryState === 'loading'}
-						onclick={toggleFacts}
-					>
-						<span aria-hidden="true">✦</span>
-						{summaryState === 'loading'
-							? 'Getting the key facts…'
-							: showFacts
-								? 'Show the report text'
-								: 'Key facts (AI)'}
-					</button>
+			<div
+				class="body-slot"
+				class:dragging={swipeAxis === 'x'}
+				role="tabpanel"
+				tabindex="-1"
+				style:transform={dragX ? `translateX(${dragX}px)` : undefined}
+				ontouchstart={onBodyTouchStart}
+				ontouchmove={onBodyTouchMove}
+				ontouchend={onBodyTouchEnd}
+				ontouchcancel={() => {
+					swipeAxis = 'none';
+					dragX = 0;
+				}}
+			>
+				{#if showFacts && capsule}
+					<div class="body-block">
+						<SummaryCapsule {capsule} compact={['ask', 'wrong', 'sending'].includes(feedback)} />
+						{#if feedback !== 'hidden'}
+							<div class="feedback" aria-live="polite">
+								{#if feedback === 'ask' || feedback === 'sending'}
+									<div class="feedback-bar" {@attach reveal}>
+										<p class="feedback-q">Accurate to the report?</p>
+										<div class="choices">
+											<button
+												type="button"
+												class="choice-yes"
+												disabled={feedback === 'sending'}
+												onclick={() => sendVerdict('correct')}
+											>
+												Yes
+											</button>
+											<span class="sep" aria-hidden="true"></span>
+											<button
+												type="button"
+												class="choice-flag"
+												disabled={feedback === 'sending'}
+												onclick={() => (feedback = 'wrong')}
+											>
+												Report an error
+											</button>
+										</div>
+									</div>
+								{:else if feedback === 'wrong'}
+									<div class="feedback-note" {@attach reveal}>
+										<label for="note-{card.id}">What differs from the report? (optional)</label>
+										<textarea
+											id="note-{card.id}"
+											bind:value={note}
+											maxlength="280"
+											rows="2"
+											placeholder="e.g. a figure or date differs from the report"></textarea>
+										<div class="choices">
+											<button type="button" class="choice-yes" onclick={() => sendVerdict('wrong')}>
+												Send
+											</button>
+											<span class="sep" aria-hidden="true"></span>
+											<button type="button" class="choice-muted" onclick={() => (feedback = 'ask')}>
+												Cancel
+											</button>
+										</div>
+									</div>
+								{:else if feedback === 'thanks'}
+									<p class="feedback-done" {@attach reveal}>
+										Thank you. Flagged summaries are paused and reviewed.
+									</p>
+								{:else}
+									<p class="feedback-done" {@attach reveal}>Couldn't send that. Try again later.</p>
+								{/if}
+							</div>
+						{/if}
+					</div>
+				{:else if card.quote}
+					<blockquote class="quote" lang={card.language ?? undefined}>
+						<p>{card.quote}</p>
+					</blockquote>
 				{/if}
 			</div>
-		{/if}
+		</div>
+
+		<div class="dock">
+			<div class="rail">
+				{#if card.source_url}
+					<a
+						class="rail-btn"
+						href={sourceHref}
+						data-sveltekit-reload
+						rel="noopener"
+						target="_blank"
+						onclick={sourceOpened}
+					>
+						<img class="rail-3d" src="/brand/icons/document.webp" alt="" width="24" height="24" />
+						<span class="rail-label" aria-hidden="true">Source</span>
+						<span class="visually-hidden">Open original source (opens in a new tab)</span>
+					</a>
+				{/if}
+
+				<button
+					type="button"
+					class="rail-btn"
+					class:on={liked}
+					aria-pressed={liked}
+					onclick={toggleLike}
+				>
+					<svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
+						<path
+							d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2Z"
+							stroke="currentColor"
+							stroke-width="1.7"
+							stroke-linejoin="round"
+						/>
+					</svg>
+					<span class="rail-label" aria-hidden="true">
+						{likeCount ? compactCount(likeCount) : 'Like'}
+					</span>
+					<span class="visually-hidden">Like, {likeCount} likes</span>
+				</button>
+
+				<button type="button" class="rail-btn" onclick={share}>
+					<img class="rail-3d" src="/brand/icons/send.webp" alt="" width="24" height="24" />
+					<span class="rail-label" aria-hidden="true">Share</span>
+					<span class="visually-hidden">Share</span>
+				</button>
+			</div>
+		</div>
+
+		<div class="disclaimer-slot">
+			{#if showFacts && capsule}
+				<p class="disclaimer">
+					Picked by AI and can be wrong.
+					<strong>Check them in the report before you use them.</strong>
+					<a href={resolve('/terms')}>How this works</a>
+				</p>
+			{/if}
+		</div>
 	</div>
 
-	<div class="bar">
-		{#if card.source_url}
-			<a
-				class="source"
-				href={sourceHref}
-				data-sveltekit-reload
-				rel="noopener"
-				target="_blank"
-				onclick={sourceOpened}
-			>
-				Read source <span aria-hidden="true">↗</span>
-				<span class="visually-hidden">(opens in a new tab)</span>
-			</a>
-		{:else}
-			<p class="byline">Source unavailable</p>
-		{/if}
-
-		<div class="side">
-			<button type="button" class="icon" class:on={liked} aria-pressed={liked} onclick={toggleLike}>
-				<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
-					<path
-						d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2Z"
-						stroke="currentColor"
-						stroke-width="1.8"
-						stroke-linejoin="round"
-					/>
-				</svg>
-				<span class="count" aria-hidden="true">{likeCount ? compactCount(likeCount) : ''}</span>
-				<span class="visually-hidden">Like, {likeCount} likes</span>
-			</button>
-			<button type="button" class="icon" onclick={share}>
-				<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
-					<path
-						d="M12 15V3.5M7.5 8 12 3.5 16.5 8M5 12.5v6A2 2 0 0 0 7 20.5h10a2 2 0 0 0 2-2v-6"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="1.8"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-					/>
-				</svg>
-				<span class="visually-hidden">Share</span>
-			</button>
-		</div>
+	<div class="cadence" aria-hidden="true">
+		<span class="dot" class:active={index % 3 === 0}></span>
+		<span class="dot" class:active={index % 3 === 1}></span>
+		<span class="dot" class:active={index % 3 === 2}></span>
 	</div>
 
 	<p class="notice" role="status">{notice}</p>
 
 	{#if hint}
 		<p class="hint" aria-hidden="true">
-			<svg viewBox="0 0 24 24" width="18" height="18">
+			<svg viewBox="0 0 24 24" width="16" height="16">
 				<path
 					d="m6 15 6-6 6 6"
 					fill="none"
 					stroke="currentColor"
-					stroke-width="2"
+					stroke-width="1.8"
 					stroke-linecap="round"
 				/>
 			</svg>
@@ -369,147 +484,198 @@
 </article>
 
 <style>
-	/* Colours come from depth (see depthStyle): light near the top, dark further down. */
 	.story {
-		--ink: #14202b;
-		--ink-2: #46525e;
-		--kicker: #0d5c7a;
-		--heart: #c0283f;
 		position: relative;
 		height: 100dvh;
-		min-height: 32rem;
+		min-height: 34rem;
 		scroll-snap-align: start;
 		scroll-snap-stop: always;
 		display: flex;
 		flex-direction: column;
-		padding: calc(var(--header-height) + env(safe-area-inset-top) + var(--space-4)) var(--space-5)
-			max(var(--space-5), env(safe-area-inset-bottom));
-		background: linear-gradient(to bottom, var(--bg-top-light), var(--bg-bottom-light));
-		color: var(--ink);
+		padding: calc(var(--header-height) + env(safe-area-inset-top) + var(--space-3)) var(--space-5)
+			max(var(--space-4), env(safe-area-inset-bottom));
+		background: linear-gradient(to bottom, var(--bg-top), var(--bg-bottom));
+		color: var(--color-text);
 		overflow: hidden;
 	}
 	.story.deep {
-		--ink: #f2f6f9;
-		--ink-2: #b9c6d1;
-		--kicker: #8fd8f2;
-		--heart: #ff8a9b;
+		--color-bg: #0e1014;
+		--color-surface: #171a21;
+		--color-text: #f4f1ea;
+		--color-secondary: #9a9da6;
+		--color-muted: #767a84;
+		--color-accent: #f2a11f;
+		--color-ember: #e06346;
+		--color-border: #282c36;
 	}
-	@media (prefers-color-scheme: dark) {
-		.story,
-		.story.deep {
-			--ink: #f2f6f9;
-			--ink-2: #b9c6d1;
-			--kicker: #8fd8f2;
-			--heart: #ff8a9b;
-			background: linear-gradient(to bottom, var(--bg-top-dark), var(--bg-bottom-dark));
-		}
-	}
-	.content,
-	.bar {
+	.stage {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
 		width: 100%;
 		max-width: 36rem;
 		margin-inline: auto;
+		min-height: 0;
 	}
 	.content {
 		flex: 1;
 		display: flex;
 		flex-direction: column;
-		/* safe: if a long capsule does not fit, start at the top and scroll inside */
-		justify-content: safe center;
-		gap: var(--space-4);
+		/* Top-anchored so the kicker, headline, byline and tabs never shift when swapping text. */
+		justify-content: flex-start;
+		gap: 0.625rem;
 		min-height: 0;
-		overflow-y: auto;
-		overscroll-behavior: contain;
-		scrollbar-width: none;
+		padding-top: clamp(0.25rem, 1.8dvh, 1.25rem);
+		padding-right: var(--space-2);
+		overflow: hidden;
 	}
 	.content.busy {
-		gap: var(--space-3);
+		gap: var(--space-2);
+	}
+	.body-slot {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		scrollbar-width: none;
+		padding-top: var(--space-1);
+		padding-bottom: var(--space-2);
+		touch-action: pan-y;
+		transition: transform 0.18s ease-out;
+	}
+	.body-slot.dragging {
+		transition: none;
 	}
 	.kicker {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0.25rem 0.75rem;
 		margin: 0;
-		font-size: 0.8125rem;
+		font-size: 0.9375rem;
+		line-height: 1.3;
+	}
+	.countries {
 		font-weight: 700;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--kicker);
+		color: var(--color-accent);
 	}
 	.format {
-		font-weight: 600;
-		opacity: 0.85;
+		font-weight: 400;
+		color: var(--color-secondary);
 	}
 	.more {
 		min-width: var(--tap);
 		min-height: var(--tap);
-		margin: -0.75rem 0;
+		margin: -0.75rem 0 -0.75rem 0.125rem;
 		padding: 0 var(--space-2);
 		border: none;
 		background: none;
-		color: inherit;
+		color: var(--color-secondary);
 		font: inherit;
-		letter-spacing: inherit;
-		text-transform: inherit;
+		font-weight: 600;
 		text-decoration: underline;
 		text-underline-offset: 3px;
 		cursor: pointer;
 	}
 	.title {
 		margin: 0;
-		font-size: clamp(2rem, 9vw, 3rem);
-		line-height: 1.08;
-		font-weight: 800;
-		letter-spacing: -0.025em;
+		font-family: var(--font-display);
+		font-size: clamp(1.65rem, 6.8vw, 2.35rem);
+		line-height: 1.12;
+		font-weight: 750;
+		letter-spacing: -0.028em;
+		color: var(--color-text);
 		overflow-wrap: break-word;
 		text-wrap: balance;
 	}
 	.title.mid {
-		font-size: clamp(1.75rem, 7.5vw, 2.6rem);
-	}
-	.title.long {
-		font-size: clamp(1.45rem, 6vw, 2.1rem);
+		font-size: clamp(1.5rem, 6vw, 2.05rem);
 		line-height: 1.15;
 	}
-	.byline {
-		margin: 0;
-		font-size: 0.9375rem;
-		color: var(--ink-2);
+	.title.long {
+		font-size: clamp(1.3rem, 5.1vw, 1.75rem);
+		line-height: 1.2;
+		letter-spacing: -0.02em;
+	}
+	.body-block {
+		display: grid;
+		gap: var(--space-3);
+		margin-top: var(--space-1);
 	}
 	.quote {
-		margin: 0;
+		margin: var(--space-1) 0 0;
 		padding-left: var(--space-4);
-		border-left: 3px solid var(--kicker);
-		font-size: 1.0625rem;
-		line-height: 1.5;
+		border-left: 2px solid var(--color-ember);
+		font-size: 1.03125rem;
+		line-height: 1.55;
+		color: color-mix(in srgb, var(--color-text) 90%, transparent);
 	}
 	.quote p {
 		margin: 0;
 		display: -webkit-box;
-		-webkit-line-clamp: 7;
-		line-clamp: 7;
+		-webkit-line-clamp: 6;
+		line-clamp: 6;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
 	}
-	.summarize {
+	.tabs {
+		display: flex;
+		align-items: center;
+		gap: var(--space-5);
+		border-bottom: 1px solid var(--color-border);
+	}
+	.tab {
+		position: relative;
 		display: inline-flex;
 		align-items: center;
-		gap: var(--space-2);
+		gap: 0.4rem;
 		min-height: var(--tap);
-		padding: 0 var(--space-4);
-		border: 1.5px solid var(--kicker);
-		border-radius: 999px;
+		padding: 0 0 2px;
+		border: none;
 		background: none;
-		color: var(--ink);
-		font-weight: 700;
+		color: var(--color-muted);
+		font-size: 0.875rem;
+		font-weight: 500;
 		cursor: pointer;
+		transition: color 0.15s ease;
 	}
-	.summarize:disabled {
+	.tab:hover:not(:disabled) {
+		color: var(--color-text);
+	}
+	.tab.active {
+		color: var(--color-text);
+		font-weight: 600;
+	}
+	.tab.active::after {
+		content: '';
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: -1px;
+		height: 2px;
+		background: var(--color-accent);
+	}
+	.tab:disabled {
 		cursor: progress;
-		opacity: 0.75;
+		opacity: 0.7;
 	}
-	.ask {
+	.rail-3d {
+		display: block;
+		width: 24px;
+		height: 24px;
+		object-fit: contain;
+	}
+	.byline {
 		display: flex;
 		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--space-2);
+		gap: 0.25rem 0.85rem;
+		margin: 0;
+		font-size: 0.8125rem;
+		color: var(--color-muted);
+	}
+	.quiet-note {
+		margin: 0;
+		font-size: 0.8125rem;
+		color: var(--color-muted);
 	}
 	.text-button {
 		align-self: flex-start;
@@ -517,115 +683,183 @@
 		padding: 0;
 		border: none;
 		background: none;
-		color: var(--ink-2);
+		color: var(--color-secondary);
 		font-size: 0.875rem;
 		text-decoration: underline;
 		text-underline-offset: 3px;
 		cursor: pointer;
 	}
 	.feedback {
-		display: grid;
-		gap: var(--space-2);
-		padding: var(--space-2) var(--space-3) var(--space-3);
-		border-radius: 12px;
-		background: color-mix(in srgb, var(--ink) 7%, transparent);
+		margin-top: var(--space-1);
+		padding-top: var(--space-2);
+		border-top: 1px solid var(--color-border);
 	}
-	.feedback p,
-	.feedback label {
-		margin: 0;
-		font-size: 0.875rem;
-		font-weight: 700;
-	}
-	.feedback textarea {
-		width: 100%;
-		padding: var(--space-2);
-		border: 1px solid color-mix(in srgb, var(--ink) 30%, transparent);
-		border-radius: 8px;
-		background: transparent;
-		color: var(--ink);
-		font: inherit;
-		font-size: 1rem;
-		resize: none;
-	}
-	.choices {
-		display: flex;
-		flex-wrap: nowrap;
-		gap: var(--space-2);
-	}
-	.choices button {
-		min-height: 40px;
-		padding: 0 var(--space-3);
-		white-space: nowrap;
-		border: 1.5px solid var(--ink);
-		border-radius: 999px;
-		background: none;
-		color: var(--ink);
-		font-size: 0.875rem;
-		font-weight: 700;
-		cursor: pointer;
-	}
-	.choices button.plain {
-		border-color: transparent;
-		text-decoration: underline;
-	}
-	.bar {
+	.feedback-bar {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--space-3);
-		padding-top: var(--space-4);
 	}
-	.source {
+	.feedback-q,
+	.feedback-done {
+		margin: 0;
+		font-size: 0.8125rem;
+		color: var(--color-secondary);
+	}
+	.feedback-note {
+		display: grid;
+		gap: var(--space-2);
+	}
+	.feedback-note label {
+		font-size: 0.8125rem;
+		font-weight: 500;
+		color: var(--color-secondary);
+	}
+	.feedback-note textarea {
+		width: 100%;
+		padding: var(--space-1) 0;
+		border: none;
+		border-bottom: 1.5px solid var(--color-border);
+		border-radius: 0;
+		background: transparent;
+		color: var(--color-text);
+		font: inherit;
+		font-size: 0.9375rem;
+		resize: none;
+	}
+	.feedback-note textarea:focus {
+		outline: none;
+		border-bottom-color: var(--color-accent);
+	}
+	.choices {
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-2);
-		min-height: 48px;
-		padding: 0 var(--space-5);
-		border-radius: 999px;
-		background: var(--ink);
-		color: var(--bg-top-light);
-		font-weight: 700;
-		text-decoration: none;
 	}
-	@media (prefers-color-scheme: dark) {
-		.source {
-			color: var(--bg-top-dark);
-		}
+	.choices button {
+		min-height: var(--tap);
+		padding: 0 var(--space-1);
+		border: none;
+		background: none;
+		font-size: 0.8125rem;
+		font-weight: 600;
+		white-space: nowrap;
+		cursor: pointer;
+		text-decoration: underline;
+		text-decoration-color: transparent;
+		text-underline-offset: 4px;
+		transition:
+			color 0.15s ease,
+			text-decoration-color 0.15s ease;
 	}
-	.side {
+	.choices button:hover:not(:disabled) {
+		text-decoration-color: currentColor;
+	}
+	.choice-yes {
+		color: var(--color-text);
+	}
+	.choice-flag {
+		color: var(--color-ember);
+	}
+	.choice-muted {
+		color: var(--color-muted);
+		font-weight: 500;
+	}
+	.sep {
+		width: 1px;
+		height: 12px;
+		background: var(--color-border);
+	}
+	.dock {
 		display: flex;
-		gap: var(--space-1);
+		align-items: center;
+		justify-content: flex-end;
+		padding-top: var(--space-2);
 	}
-	.icon {
-		display: inline-flex;
+	.rail {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		gap: var(--space-3);
+	}
+	.rail-btn {
+		display: flex;
+		flex-direction: column;
 		align-items: center;
 		justify-content: center;
-		gap: var(--space-1);
-		min-width: 48px;
-		min-height: 48px;
-		padding: 0 var(--space-2);
+		gap: 3px;
+		min-width: var(--tap);
+		min-height: var(--tap);
+		padding: 2px 6px;
 		border: none;
-		border-radius: 999px;
-		background: color-mix(in srgb, var(--ink) 10%, transparent);
-		color: var(--ink);
+		border-radius: 10px;
+		background: transparent;
+		color: var(--color-secondary);
+		text-decoration: none;
 		cursor: pointer;
+		transition:
+			color 0.15s ease,
+			background-color 0.15s ease;
 	}
-	.icon path {
+	.rail-btn:hover {
+		color: var(--color-text);
+		background: color-mix(in srgb, var(--color-text) 6%, transparent);
+	}
+	.rail-btn path {
 		fill: none;
 	}
-	.icon.on {
-		color: var(--heart);
+	.rail-btn.on {
+		color: var(--color-ember);
 	}
-	.icon.on path {
+	.rail-btn.on path {
 		fill: currentColor;
 	}
-	.count {
-		font-size: 0.9375rem;
-		font-weight: 700;
+	.rail-label {
+		font-size: 0.72rem;
+		font-weight: 500;
+		line-height: 1;
 		font-variant-numeric: tabular-nums;
 	}
-	.count:empty {
-		display: none;
+	.disclaimer-slot {
+		min-height: 1.75rem;
+		margin-top: var(--space-2);
+		display: flex;
+		align-items: flex-end;
+	}
+	.disclaimer {
+		margin: 0;
+		font-size: 0.6875rem;
+		line-height: 1.4;
+		color: var(--color-muted);
+	}
+	.disclaimer strong {
+		color: var(--color-secondary);
+		font-weight: 600;
+	}
+	.disclaimer a {
+		color: var(--color-secondary);
+		text-underline-offset: 2px;
+	}
+	.cadence {
+		position: absolute;
+		right: 8px;
+		bottom: calc(max(var(--space-5), env(safe-area-inset-bottom)) + 34px);
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 5px;
+		pointer-events: none;
+	}
+	.dot {
+		width: 3px;
+		height: 3px;
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--color-text) 20%, transparent);
+		transition: height 0.2s ease;
+	}
+	.dot.active {
+		height: 16px;
+		background: color-mix(in srgb, var(--color-text) 55%, transparent);
 	}
 	.notice {
 		position: absolute;
@@ -635,9 +869,10 @@
 		transform: translateX(-50%);
 		padding: var(--space-2) var(--space-4);
 		border-radius: 999px;
-		background: var(--ink);
-		color: var(--bg-top-light);
+		background: var(--color-text);
+		color: var(--color-bg);
 		font-size: 0.875rem;
+		font-weight: 500;
 		white-space: nowrap;
 	}
 	.notice:empty {
@@ -648,9 +883,9 @@
 		align-items: center;
 		justify-content: center;
 		gap: var(--space-1);
-		margin: var(--space-3) 0 0;
-		font-size: 0.8125rem;
-		color: var(--ink-2);
+		margin: var(--space-2) 0 0;
+		font-size: 0.75rem;
+		color: var(--color-muted);
 	}
 	@media (prefers-reduced-motion: no-preference) {
 		.hint svg {

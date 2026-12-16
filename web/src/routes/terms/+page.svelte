@@ -93,7 +93,9 @@
 	}
 	h1 {
 		margin: var(--space-4) 0 var(--space-3);
-		font-size: clamp(1.9rem, 8vw, 2.6rem);
+		font-family: var(--font-display);
+		font-size: clamp(2rem, 8vw, 2.75rem);
+		font-weight: 600;
 		line-height: 1.1;
 		letter-spacing: -0.02em;
 	}
@@ -109,7 +111,9 @@
 		margin-top: var(--space-5);
 		padding: var(--space-1) var(--space-5) var(--space-4);
 		border-radius: var(--radius);
-		border: 2px solid var(--color-text);
+		border: 1.5px solid var(--color-border);
+		border-left: 3px solid var(--color-ember);
+		background: var(--color-surface);
 	}
 	.rule h2 {
 		margin-top: var(--space-4);
