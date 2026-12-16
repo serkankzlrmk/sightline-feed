@@ -6,7 +6,8 @@ export type Country = { name: string; iso3: string | null };
 export type Capsule = { lines: { label: string; text: string }[] };
 
 export type SummaryResult = {
-	status: 'none' | 'generating' | 'published' | 'failed' | 'in_review' | 'quota' | 'unavailable';
+	status:
+		'none' | 'generating' | 'published' | 'failed' | 'in_review' | 'quota' | 'unavailable' | 'busy';
 	capsule: Capsule | null;
 };
 

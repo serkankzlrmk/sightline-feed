@@ -32,7 +32,7 @@
 	// Key facts show only when the reader asks. A stored capsule comes with the card,
 	// so it opens at once; otherwise it is generated (once, for everyone) on the first tap.
 	let capsule = $derived<Capsule | null>(card.summary);
-	let summaryState = $state<'idle' | 'loading' | 'failed' | 'quota'>('idle');
+	let summaryState = $state<'idle' | 'loading' | 'failed' | 'quota' | 'busy'>('idle');
 	let showFacts = $state(false);
 	// Feedback on key facts is asked only after the reader opened the report and spent
 	// a while there (the server enforces the same rule; this just avoids asking early).
@@ -113,10 +113,14 @@
 			liked = body.liked;
 			likeCount = body.like_count;
 			rememberLike(card.id, body.liked);
-		} catch {
+		} catch (err) {
 			liked = !next;
 			likeCount = Math.max(0, likeCount + (next ? -1 : 1));
-			say('Like not saved. Try again.');
+			say(
+				err instanceof Error && err.message === '429'
+					? 'Slow down a little, then try again.'
+					: 'Like not saved. Try again.'
+			);
 		} finally {
 			busy = false;
 		}
@@ -158,7 +162,10 @@
 		summaryState = 'loading';
 		try {
 			for (let i = 0; i < MAX_POLLS; i++) {
-				const res = await fetch(`/api/summary/${card.id}`, { method: 'POST' });
+				const res = await fetch(`/api/summary/${card.id}`, {
+					method: 'POST',
+					headers: { 'x-device-id': deviceId() }
+				});
 				const body = (await res.json()) as SummaryResult;
 				if (body.status === 'published' && body.capsule) {
 					capsule = body.capsule;
@@ -168,7 +175,8 @@
 					return;
 				}
 				if (body.status !== 'generating') {
-					summaryState = body.status === 'quota' ? 'quota' : 'failed';
+					summaryState =
+						body.status === 'quota' ? 'quota' : body.status === 'busy' ? 'busy' : 'failed';
 					return;
 				}
 				await new Promise((r) => setTimeout(r, POLL_MS)); // someone else is generating it
@@ -267,8 +275,12 @@
 		<!-- While feedback is open it is the next step; the toggle comes back after. -->
 		{#if card.summary_available && !(showFacts && ['ask', 'wrong', 'sending'].includes(feedback))}
 			<div class="ask" aria-live="polite">
-				{#if summaryState === 'failed'}
-					<p class="byline">Key facts unavailable right now.</p>
+				{#if summaryState === 'failed' || summaryState === 'busy'}
+					<p class="byline">
+						{summaryState === 'busy'
+							? 'Too many requests from here. Try again in a few minutes.'
+							: 'Key facts unavailable right now.'}
+					</p>
 					<button type="button" class="text-button" onclick={summarize}>Try again</button>
 				{:else if summaryState === 'quota' && !capsule}
 					<p class="byline">AI key facts are paused for this month. The source is one tap away.</p>

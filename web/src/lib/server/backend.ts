@@ -1,3 +1,4 @@
+import type { RequestEvent } from '@sveltejs/kit';
 // Server-only access to the Feed backend. The browser talks to SvelteKit routes,
 // never to the backend directly, so the backend address stays private.
 import { FEED_API_URL } from '$app/env/private';
@@ -38,17 +39,25 @@ export function fetchCard(fetchFn: typeof fetch, id: number) {
 }
 
 /** Pass a like/unlike or share through to the backend, keeping its status. */
+type Caller = Pick<RequestEvent, 'fetch' | 'request' | 'getClientAddress'>;
+
+/** Relay a reader action to the backend, with their device id and address for rate limits. */
 export function forward(
-	fetchFn: typeof fetch,
+	event: Caller,
 	method: 'PUT' | 'DELETE' | 'POST',
 	path: string,
-	deviceId?: string | null,
 	body?: unknown
 ) {
 	const headers: Record<string, string> = {};
-	if (deviceId) headers['x-device-id'] = deviceId;
+	const deviceId = event.request.headers.get('x-device-id');
+	if (deviceId) headers['x-device-id'] = deviceId.slice(0, 64);
+	try {
+		headers['x-feed-client-ip'] = event.getClientAddress();
+	} catch {
+		// no address (e.g. prerendering): the backend falls back to ours
+	}
 	if (body !== undefined) headers['content-type'] = 'application/json';
-	return fetchFn(`${FEED_API_URL}${path}`, {
+	return event.fetch(`${FEED_API_URL}${path}`, {
 		method,
 		headers,
 		body: body === undefined ? undefined : JSON.stringify(body)

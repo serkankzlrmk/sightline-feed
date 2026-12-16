@@ -188,3 +188,39 @@ def test_sync_records_source_freshness(feed, tmp_path):
     )
     sync(feed, src)
     assert last_run(feed)["source_newest_at"] == "2026-12-15T06:00:00+00:00"
+
+
+@pytest.mark.parametrize(
+    ("raw", "starts"),
+    [
+        (
+            "Description of the Event Date of event 22-11-2026 What happened, where and when? "
+            "On 22 November 2026, heavy rainfall flooded the district.",
+            "On 22 November 2026",
+        ),
+        (
+            "Description of the Event Date when the trigger was met 19-11-2026 What happened, "
+            "where and when? Since May 2026, Honduras has faced drought.",
+            "Since May 2026",
+        ),
+        (
+            "A. SITUATION ANALYSIS Description of the crisis The armed conflict began in April.",
+            "The armed conflict",
+        ),
+        (
+            "Scenario analysis When and where is the hazard expected to happen? Since 5 December "
+            "2026, the service has monitored the storm.",
+            "Since 5 December",
+        ),
+        (
+            "Sources for data marked as Other NRCS field assessment Description The Nigerian Red "
+            "Cross continues to respond.",
+            "The Nigerian Red Cross",
+        ),
+        # ordinary openings are left alone, even when they mention a description
+        ("The description of the event was unclear, officials said.", "The description"),
+        ("Situation in the north remains tense.", "Situation in the north"),
+    ],
+)
+def test_quote_drops_form_headings(raw, starts):
+    assert make_quote(raw).startswith(starts)

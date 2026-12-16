@@ -63,6 +63,12 @@
 		your device.
 	</p>
 
+	<h2>Tell us</h2>
+	<p>
+		Missing a language, found a bug, have an idea? <a href={resolve('/feedback')}>Send feedback</a>.
+		It is anonymous.
+	</p>
+
 	<h2>No warranty</h2>
 	<p>
 		The feed is provided as is. We do our best to keep it accurate and up to date, but reports can

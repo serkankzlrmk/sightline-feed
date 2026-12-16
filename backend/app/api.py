@@ -7,11 +7,11 @@ from datetime import date
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from app import feed, summaries, verdicts, voters
+from app import feed, limits, summaries, verdicts, voters
 from app.config import get_settings
 from app.db import connect
 
@@ -162,17 +162,47 @@ def _voter(device_id: str | None) -> str:
 
 
 @router.put("/feed/v1/items/{card_id}/like")
-def like(card_id: int, db: Db, x_device_id: Annotated[str | None, Header()] = None) -> dict:
+def like(
+    card_id: int, db: Db, request: Request, x_device_id: Annotated[str | None, Header()] = None
+) -> dict:
     _existing_card(db, card_id)
-    count = feed.set_like(db, card_id, _voter(x_device_id), liked=True)
+    voter = _voter(x_device_id)
+    limits.check("like", request, voter)
+    count = feed.set_like(db, card_id, voter, liked=True)
     return {"liked": True, "like_count": count}
 
 
 @router.delete("/feed/v1/items/{card_id}/like")
-def unlike(card_id: int, db: Db, x_device_id: Annotated[str | None, Header()] = None) -> dict:
+def unlike(
+    card_id: int, db: Db, request: Request, x_device_id: Annotated[str | None, Header()] = None
+) -> dict:
     _existing_card(db, card_id)
-    count = feed.set_like(db, card_id, _voter(x_device_id), liked=False)
+    voter = _voter(x_device_id)
+    limits.check("like", request, voter)
+    count = feed.set_like(db, card_id, voter, liked=False)
     return {"liked": False, "like_count": count}
+
+
+class FeedbackIn(BaseModel):
+    kind: Literal["language", "feature", "bug", "other"]
+    message: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/feed/v1/feedback", status_code=204)
+def general_feedback(
+    body: FeedbackIn,
+    db: Db,
+    request: Request,
+    x_device_id: Annotated[str | None, Header()] = None,
+) -> Response:
+    """Anonymous free text: no device, address or contact is stored with it."""
+    message = body.message.strip()
+    if not message:
+        raise HTTPException(422, "empty message")
+    device = voters.voter_hash(x_device_id) if voters.valid_device_id(x_device_id) else None
+    limits.check("feedback", request, device)
+    db.execute("INSERT INTO feedback (kind, message) VALUES (?, ?)", [body.kind, message])
+    return Response(status_code=204)
 
 
 @router.post("/feed/v1/items/{card_id}/share", status_code=204)
@@ -185,11 +215,13 @@ def count_share(card_id: int, db: Db) -> Response:
 
 @router.post("/feed/v1/items/{card_id}/opened", status_code=204)
 def source_opened(
-    card_id: int, db: Db, x_device_id: Annotated[str | None, Header()] = None
+    card_id: int, db: Db, request: Request, x_device_id: Annotated[str | None, Header()] = None
 ) -> Response:
     """The reader opened the official report: this unlocks feedback on its key facts."""
     _existing_card(db, card_id)
-    verdicts.record_open(db, card_id, _voter(x_device_id))
+    voter = _voter(x_device_id)
+    limits.check("opened", request, voter)
+    verdicts.record_open(db, card_id, voter)
     return Response(status_code=204)
 
 
@@ -203,11 +235,14 @@ def verdict(
     card_id: int,
     body: VerdictIn,
     db: Db,
+    request: Request,
     x_device_id: Annotated[str | None, Header()] = None,
 ) -> dict:
     _existing_card(db, card_id)
+    voter = _voter(x_device_id)
+    limits.check("verdict", request, voter)
     try:
-        return verdicts.cast(db, card_id, _voter(x_device_id), body.verdict, body.note)
+        return verdicts.cast(db, card_id, voter, body.verdict, body.note)
     except verdicts.VerdictError as exc:
         status = 404 if str(exc) == "no_summary" else 409
         raise HTTPException(status, str(exc)) from None
@@ -229,12 +264,18 @@ def get_summary(card_id: int, db: Db, response: Response) -> dict:
 
 
 @router.post("/feed/v1/items/{card_id}/summary", response_model=None)
-def make_summary(card_id: int, db: Db) -> dict | JSONResponse:
+def make_summary(
+    card_id: int, db: Db, request: Request, x_device_id: Annotated[str | None, Header()] = None
+) -> dict | JSONResponse:
     """Return the stored capsule, or generate it once (others wait for the same one).
 
     status: published | generating (ask again shortly) | failed | quota | unavailable.
+    Only a request that may start a generation counts against the rate limit.
     """
     _summarizable(db, card_id)
+    if summaries.get_summary(db, card_id)["status"] in ("none", "failed"):
+        device = voters.voter_hash(x_device_id) if voters.valid_device_id(x_device_id) else None
+        limits.check("summary", request, device)
     settings = get_settings()
     no_store = {"Cache-Control": "no-store"}
     try:

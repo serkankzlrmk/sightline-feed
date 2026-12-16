@@ -168,6 +168,10 @@
 			{:else if !cursor}
 				<p>You have reached the end.</p>
 			{/if}
+			<p class="end-links">
+				<a href={resolve('/feedback')}>Send feedback</a> ·
+				<a href={resolve('/terms')}>How this works</a>
+			</p>
 		</div>
 	{/if}
 </main>
@@ -189,6 +193,12 @@
 		color: var(--color-secondary);
 	}
 	.state,
+	.end-links {
+		font-size: 0.875rem;
+	}
+	.end-links a {
+		color: inherit;
+	}
 	.end {
 		min-height: 60dvh;
 		scroll-snap-align: end;

@@ -35,6 +35,30 @@ UNKNOWN_LANGUAGES = {"", "ot", "und"}
 _HEADER = re.compile(r"^\[[^\]]*\]\s*")  # Sightline prefixes chunks with "[REPORT: ... ]"
 _SPACES = re.compile(r"\s+")
 
+# Form headings that open IFRC DREF / emergency appeal documents. Only stripped from the
+# very start of the text; what follows stays word for word.
+_FORM_HEADINGS = re.compile(
+    r"^(?:"
+    r"[A-Z]\.\s+SITUATION ANALYSIS"
+    r"|Description of the (?:Event|Crisis)"
+    r"|Date(?: of event| when the trigger was met)\s+\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}"
+    r"|What happened, where and when\?"
+    r"|Scenario analysis"
+    r"|When and where is the hazard expected to happen\?"
+    r"|Situation Update"
+    r"|Sources for data marked as Other\b.{0,80}?\bDescription"
+    r")\s*",
+    re.IGNORECASE,
+)
+
+
+def strip_form_headings(text: str) -> str:
+    while True:
+        stripped = _FORM_HEADINGS.sub("", text, count=1)
+        if stripped == text:
+            return text
+        text = stripped
+
 
 @dataclass
 class SyncResult:
@@ -50,6 +74,7 @@ def make_quote(text: str | None, max_chars: int = QUOTE_MAX_CHARS) -> str | None
     if not text:
         return None
     text = _SPACES.sub(" ", _HEADER.sub("", text.strip())).strip()
+    text = strip_form_headings(text)
     if not text:
         return None
     if len(text) <= max_chars:

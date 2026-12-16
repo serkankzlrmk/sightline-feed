@@ -104,7 +104,10 @@
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- external link -->
 		<a href={SIGHTLINE_CONNECT_GUIDE} rel="noopener" target="_blank">full connection guide ↗</a>
 	</p>
-	<p class="more"><a href={resolve('/terms')}>How the feed works and terms of use</a></p>
+	<p class="more">
+		<a href={resolve('/terms')}>How the feed works and terms of use</a> ·
+		<a href={resolve('/feedback')}>Send feedback</a>
+	</p>
 	<p class="status" role="status">{copied ? 'Copied to clipboard' : ''}</p>
 </main>
 

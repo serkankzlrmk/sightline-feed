@@ -76,3 +76,13 @@ def feed(tmp_path):
     migrate(conn)
     yield conn
     conn.close()
+
+
+@pytest.fixture(autouse=True)
+def fresh_limits():
+    """Rate limits live in memory; every test starts with none used."""
+    from app import limits
+
+    limits.reset()
+    yield
+    limits.reset()
