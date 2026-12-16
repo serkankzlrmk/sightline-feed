@@ -1,0 +1,131 @@
+// Feed types (mirror the backend's /feed/v1 responses) and pure helpers.
+
+export type Country = { name: string; iso3: string | null };
+
+export type Card = {
+	id: number;
+	title: string;
+	publisher: string | null;
+	published_at: string | null;
+	format_type: string | null;
+	language: string | null;
+	countries: Country[];
+	themes: string[];
+	event: { id: string; name: string | null } | null;
+	quote: string | null;
+	trust_label: 'official' | 'context' | 'unverified';
+	license_policy: 'full' | 'quote_only' | 'link_only';
+	summary_available: boolean;
+	source_url: string | null;
+	source_redirect: string;
+};
+
+export type Freshness = { data_as_of: string | null; synced_at: string | null };
+
+export type FeedPage = { cards: Card[]; next_cursor: string | null; freshness: Freshness };
+
+export type FilterOptions = {
+	countries: { iso3: string; name: string; count: number }[];
+	themes: { name: string; count: number }[];
+	freshness: Freshness;
+};
+
+// ---- Filters ---------------------------------------------------------------
+
+export const DATE_OPTIONS = [
+	{ value: '', label: 'Any time', days: null },
+	{ value: 'today', label: 'Today', days: 0 },
+	{ value: '3d', label: 'Past 3 days', days: 2 },
+	{ value: 'week', label: 'Past week', days: 6 }
+] as const;
+
+export type DateValue = (typeof DATE_OPTIONS)[number]['value'];
+
+export type Filters = { countries: string[]; theme: string; date: DateValue };
+
+export const EMPTY_FILTERS: Filters = { countries: [], theme: '', date: '' };
+
+const ISO3 = /^[A-Z]{3}$/;
+
+export function filtersFromParams(params: URLSearchParams): Filters {
+	const countries = (params.get('country') ?? '')
+		.split(',')
+		.map((c) => c.trim().toUpperCase())
+		.filter((c) => ISO3.test(c));
+	const date = params.get('date') ?? '';
+	return {
+		countries: [...new Set(countries)],
+		theme: (params.get('theme') ?? '').trim(),
+		date: DATE_OPTIONS.some((o) => o.value === date) ? (date as DateValue) : ''
+	};
+}
+
+export function filtersToParams(filters: Filters): URLSearchParams {
+	const params = new URLSearchParams();
+	if (filters.countries.length) params.set('country', filters.countries.join(','));
+	if (filters.theme) params.set('theme', filters.theme);
+	if (filters.date) params.set('date', filters.date);
+	return params;
+}
+
+export function activeFilterCount(filters: Filters): number {
+	return filters.countries.length + (filters.theme ? 1 : 0) + (filters.date ? 1 : 0);
+}
+
+/** Publication dates have no time, so date filters are whole UTC days. */
+export function sinceDate(date: DateValue, now: Date = new Date()): string | null {
+	const option = DATE_OPTIONS.find((o) => o.value === date);
+	if (!option || option.days === null) return null;
+	const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+	d.setUTCDate(d.getUTCDate() - option.days);
+	return d.toISOString().slice(0, 10);
+}
+
+/** Query string for the backend feed endpoint. */
+export function backendQuery(filters: Filters, cursor?: string | null, now?: Date): string {
+	const params = new URLSearchParams();
+	if (filters.countries.length) params.set('country', filters.countries.join(','));
+	if (filters.theme) params.set('theme', filters.theme);
+	const since = sinceDate(filters.date, now);
+	if (since) params.set('since', since);
+	if (cursor) params.set('cursor', cursor);
+	return params.toString();
+}
+
+// ---- Display -----------------------------------------------------------------
+
+/** "12 Jun 2026". Date-only values are read as UTC so they never shift a day. */
+export function formatDate(value: string | null): string | null {
+	if (!value) return null;
+	const d = new Date(value.length === 10 ? `${value}T00:00:00Z` : value);
+	if (Number.isNaN(d.getTime())) return null;
+	return new Intl.DateTimeFormat('en-GB', {
+		day: 'numeric',
+		month: 'short',
+		year: 'numeric',
+		timeZone: 'UTC'
+	}).format(d);
+}
+
+/** "Updated 2 hours ago". Null when the time is unknown: never guess freshness. */
+export function updatedLabel(value: string | null, now: Date = new Date()): string | null {
+	if (!value) return null;
+	const then = new Date(value).getTime();
+	if (Number.isNaN(then)) return null;
+	const seconds = Math.max(0, (now.getTime() - then) / 1000);
+	const units: [Intl.RelativeTimeFormatUnit, number][] = [
+		['day', 86400],
+		['hour', 3600],
+		['minute', 60]
+	];
+	const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+	for (const [unit, size] of units) {
+		if (seconds >= size) return `Updated ${rtf.format(-Math.floor(seconds / size), unit)}`;
+	}
+	return 'Updated just now';
+}
+
+/** Split countries into the ones shown on the card and the rest behind "+N". */
+export function splitCountries(countries: Country[], shown = 2) {
+	return { visible: countries.slice(0, shown), hidden: countries.slice(shown) };
+}

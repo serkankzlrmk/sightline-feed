@@ -1,0 +1,32 @@
+// Server-only access to the Feed backend. The browser talks to SvelteKit routes,
+// never to the backend directly, so the backend address stays private.
+import { FEED_API_URL } from '$app/env/private';
+import type { FeedPage, FilterOptions, Filters } from '#lib/feed.ts';
+import { backendQuery } from '#lib/feed.ts';
+
+export class BackendError extends Error {
+	constructor(public status: number) {
+		super(`Backend responded ${status}`);
+	}
+}
+
+async function getJson<T>(fetchFn: typeof fetch, path: string): Promise<T> {
+	const res = await fetchFn(`${FEED_API_URL}${path}`);
+	if (!res.ok) throw new BackendError(res.status);
+	return (await res.json()) as T;
+}
+
+export function fetchFeed(fetchFn: typeof fetch, filters: Filters, cursor?: string | null) {
+	const query = backendQuery(filters, cursor);
+	return getJson<FeedPage>(fetchFn, `/feed/v1${query ? `?${query}` : ''}`);
+}
+
+export function fetchFilters(fetchFn: typeof fetch) {
+	return getJson<FilterOptions>(fetchFn, '/feed/v1/filters');
+}
+
+/** Where the backend would send the reader for this card, or null. */
+export async function sourceLocation(fetchFn: typeof fetch, id: number): Promise<string | null> {
+	const res = await fetchFn(`${FEED_API_URL}/r/${id}`, { redirect: 'manual' });
+	return res.status === 302 ? res.headers.get('location') : null;
+}
