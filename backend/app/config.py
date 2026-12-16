@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_model: str = "gemini-3.8-flash"
     llm_timeout_seconds: float = 30
+    # A capsule is ~100 tokens; thinking tokens are billed as output, so keep it low.
+    # Flash models accept low/medium/high; flash-lite also accepts minimal.
+    llm_max_output_tokens: int = 400
+    llm_thinking: Literal["minimal", "low", "medium", "high"] = "low"
     # Caps: new generation stops when reached; stored summaries stay visible.
     llm_monthly_limit: int = 3000
     llm_hourly_limit: int = 120

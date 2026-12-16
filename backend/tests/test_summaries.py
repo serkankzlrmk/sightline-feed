@@ -70,25 +70,75 @@ class Scripted:
 # ---- checks ------------------------------------------------------------------------
 
 
+def line(label, text):
+    return {"label": label, "text": text}
+
+
 def test_figures_must_come_from_the_source():
-    ok = {"what": "Floods in 14 districts", "impact": "12,500 displaced; CHF 1.2 million appeal"}
-    assert check_capsule(ok, LONG)["impact"] == "12,500 displaced; CHF 1.2 million appeal"
+    ok = {"lines": [line("Key figures", "12,500 displaced; CHF 1.2 million appeal")]}
+    assert check_capsule(ok, LONG) == ok
     with pytest.raises(SummaryError, match="figure not in source"):
-        check_capsule({"impact": "15,000 displaced"}, LONG)
+        check_capsule({"lines": [line("Key figures", "15,000 displaced")]}, LONG)
+
+
+@pytest.mark.parametrize(
+    ("figure", "source", "found"),
+    [
+        ("920 736", "inscrits 920 736 254 300 ménages", True),  # French spaces, table row
+        ("920,736", "inscrits 920\u202f736 personnes", True),  # narrow no-break space
+        ("1,2", "CHF 1.2 million", True),  # decimal comma vs dot
+        ("379,748", "December 2026 379,748 people", True),  # next to another number
+        ("1,200", "USD 1,200,000", False),  # a prefix of a bigger number
+        ("200,000", "USD 1,200,000", False),  # a suffix of a bigger number
+        ("379,748", "assisted 233,690 and 146,058 people", False),  # a sum made up
+        ("12", "in 2026", False),
+        ("2026", "in 2026.", True),
+        ("69%", "69% des réfugiés", True),
+    ],
+)
+def test_figure_matching(figure, source, found):
+    for f in summaries._figures(figure):
+        assert summaries._in_source(f, source) is found
 
 
 @pytest.mark.parametrize(
     "capsule",
-    [None, "text", {}, {"what": ""}, {"what": 5}, {"what": "word " * 40}],
+    [
+        None,
+        "text",
+        {},
+        {"lines": "x"},
+        {"lines": []},
+        {"lines": [line("What happened", "")]},
+        {"lines": [line("Opinion", "Floods")]},  # label not allowed
+        {"lines": [line("What happened", 5)]},
+        {"lines": [line("What happened", "word " * 30)]},
+        {"lines": [line("Needs", "Food"), line("Needs", "Water")]},  # label twice
+    ],
 )
 def test_untrustworthy_capsules_are_rejected(capsule):
     with pytest.raises(SummaryError):
         check_capsule(capsule, LONG)
 
 
-def test_capsule_is_trimmed_to_known_fields():
-    out = check_capsule({"what": "  Floods \n hit ", "extra": "x"}, LONG)
-    assert out == {"what": "Floods hit", "who": "", "response": "", "impact": ""}
+def test_short_reports_get_short_capsules():
+    four = {
+        "lines": [
+            line("What happened", "Floods in 14 districts"),
+            line("Who is affected", "12,500 people"),
+            line("Response", "40 shelters"),
+            line("Funding", "CHF 1.2 million"),
+        ]
+    }
+    assert len(check_capsule(four, LONG * 6)["lines"]) == 4
+    assert len(check_capsule(four, LONG)["lines"]) == summaries.SHORT_MAX_LINES
+
+
+def test_lines_are_tidied():
+    out = check_capsule(
+        {"lines": [line("Response", "  40 \n shelters "), line("Needs", " ")]}, LONG
+    )
+    assert out == {"lines": [line("Response", "40 shelters")]}
 
 
 # ---- generate once -----------------------------------------------------------------
@@ -98,7 +148,7 @@ def test_generated_once_then_served_from_store(client):
     cid = card_id(client, 1)
     first = client.post(f"/feed/v1/items/{cid}/summary").json()
     assert first["status"] == "published"
-    assert set(first["capsule"]) == {"what", "who", "response", "impact"}
+    assert first["capsule"]["lines"][0]["label"] in summaries.LABELS
     second = client.post(f"/feed/v1/items/{cid}/summary").json()
     assert second == first
     assert ledger_rows() == 1
@@ -121,7 +171,7 @@ def test_short_source_fails_honestly(client):
 
 
 def test_failed_checks_retry_a_bounded_number_of_times(client, monkeypatch):
-    bad = Scripted({"what": "Floods", "impact": "99,999 people"})
+    bad = Scripted({"lines": [line("Key figures", "99,999 people")]})
     monkeypatch.setattr(summaries, "make_provider", lambda s: bad)
     cid = card_id(client, 1)
     for _ in range(5):
@@ -139,7 +189,7 @@ def test_concurrent_request_waits_instead_of_generating_again(client, monkeypatc
         [cid],
     )
     db.commit()
-    spy = Scripted({"what": "Floods"})
+    spy = Scripted({"lines": [line("What happened", "Floods")]})
     monkeypatch.setattr(summaries, "make_provider", lambda s: spy)
     assert client.post(f"/feed/v1/items/{cid}/summary").json()["status"] == "generating"
     assert spy.calls == 0
@@ -179,7 +229,7 @@ def test_gemini_request_and_response(monkeypatch):
         seen["url"], seen["headers"] = request.full_url, dict(request.header_items())
         seen["body"] = json.loads(request.data)
         payload = {
-            "candidates": [{"content": {"parts": [{"text": json.dumps({"what": "Floods"})}]}}],
+            "candidates": [{"content": {"parts": [{"text": json.dumps({"lines": []})}]}}],
             "usageMetadata": {"promptTokenCount": 900, "candidatesTokenCount": 60},
         }
         return io.BytesIO(json.dumps(payload).encode())
@@ -187,10 +237,16 @@ def test_gemini_request_and_response(monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     provider = summaries.GeminiProvider("test-key", "gemini-test", 5)
     out = provider.summarize("Title", LONG)
-    assert out.capsule == {"what": "Floods"} and (out.tokens_in, out.tokens_out) == (900, 60)
+    assert out.capsule == {"lines": []} and (out.tokens_in, out.tokens_out) == (900, 60)
     assert "test-key" not in seen["url"]  # key goes in a header, never the URL
     assert seen["headers"]["X-goog-api-key"] == "test-key"
-    assert seen["body"]["generationConfig"]["responseMimeType"] == "application/json"
+    config = seen["body"]["generationConfig"]
+    assert config["responseMimeType"] == "application/json"
+    label = config["responseSchema"]["properties"]["lines"]["items"]["properties"]["label"]
+    assert label["enum"] == list(summaries.LABELS)
+    # thinking is billed as output: it must stay capped
+    assert config["maxOutputTokens"] == 400
+    assert config["thinkingConfig"] == {"thinkingLevel": "low"}
 
 
 def test_gemini_errors_do_not_leak_details(monkeypatch):
@@ -210,3 +266,26 @@ def test_fake_summaries_are_dropped_when_a_real_provider_starts(client, monkeypa
     with TestClient(main.app):  # startup runs again
         pass
     assert client.get(f"/feed/v1/items/{cid}").json()["summary"] is None
+
+
+def test_a_failed_publish_releases_the_lock(client, monkeypatch):
+    def boom(*args):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(summaries, "_publish", boom)
+    cid = card_id(client, 1)
+    with pytest.raises(sqlite3.OperationalError):
+        client.post(f"/feed/v1/items/{cid}/summary")
+    db = sqlite3.connect(main.settings.db_path)
+    row = db.execute("SELECT status, error FROM summaries WHERE card_id = ?", [cid]).fetchone()
+    assert row == ("failed", "internal error")
+
+
+def test_dropping_fake_summaries_lets_new_ones_publish(client):
+    cid = card_id(client, 1)
+    assert client.post(f"/feed/v1/items/{cid}/summary").json()["status"] == "published"
+    db = connect(main.settings.db_path)
+    assert summaries.drop_fake(db) == 1
+    assert db.execute("SELECT count(*) FROM summary_versions").fetchone()[0] == 0
+    # the deleted summary id may be handed out again; it must still publish
+    assert client.post(f"/feed/v1/items/{cid}/summary").json()["status"] == "published"

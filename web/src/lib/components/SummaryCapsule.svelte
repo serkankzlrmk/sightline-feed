@@ -1,16 +1,15 @@
 <script lang="ts">
-	import { CAPSULE_LABELS, type Capsule } from '#lib/feed.ts';
+	import type { Capsule } from '#lib/feed.ts';
 
 	let { capsule }: { capsule: Capsule } = $props();
-	const rows = $derived(CAPSULE_LABELS.filter(([key]) => capsule[key]));
 </script>
 
-<section class="capsule" aria-label="AI summary">
+<section class="capsule" aria-label="Key facts, AI summary">
 	<dl>
-		{#each rows as [key, label] (key)}
+		{#each capsule.lines as line (line.label)}
 			<div class="row">
-				<dt>{label}</dt>
-				<dd>{capsule[key]}</dd>
+				<dt>{line.label}</dt>
+				<dd>{line.text}</dd>
 			</div>
 		{/each}
 	</dl>
@@ -44,7 +43,7 @@
 	}
 	dd {
 		margin: 0;
-		font-size: 1rem;
+		font-size: 1.0625rem;
 		line-height: 1.4;
 		display: -webkit-box;
 		-webkit-line-clamp: 3;

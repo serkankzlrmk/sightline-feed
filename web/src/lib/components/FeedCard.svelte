@@ -21,10 +21,11 @@
 	let likeCount = $derived(card.like_count);
 	let busy = $state(false);
 	let notice = $state('');
-	// A stored capsule arrives with the card; otherwise the reader can ask for one.
+	// Key facts show only when the reader asks. A stored capsule comes with the card,
+	// so it opens at once; otherwise it is generated (once, for everyone) on the first tap.
 	let capsule = $derived<Capsule | null>(card.summary);
 	let summaryState = $state<'idle' | 'loading' | 'failed' | 'quota'>('idle');
-	let showQuote = $state(false);
+	let showFacts = $state(false);
 
 	onMount(() => {
 		liked = isLiked(card.id);
@@ -84,6 +85,18 @@
 	const POLL_MS = 1500;
 	const MAX_POLLS = 20;
 
+	async function toggleFacts() {
+		if (showFacts) {
+			showFacts = false;
+			return;
+		}
+		if (capsule) {
+			showFacts = true;
+			return;
+		}
+		await summarize();
+	}
+
 	async function summarize() {
 		if (summaryState === 'loading') return;
 		summaryState = 'loading';
@@ -93,7 +106,7 @@
 				const body = (await res.json()) as SummaryResult;
 				if (body.status === 'published' && body.capsule) {
 					capsule = body.capsule;
-					showQuote = false;
+					showFacts = true;
 					summaryState = 'idle';
 					return;
 				}
@@ -147,7 +160,7 @@
 			<p class="byline">{byline}</p>
 		{/if}
 
-		{#if capsule && !showQuote}
+		{#if showFacts && capsule}
 			<SummaryCapsule {capsule} />
 		{:else if card.quote}
 			<blockquote class="quote" lang={card.language ?? undefined}>
@@ -155,26 +168,27 @@
 			</blockquote>
 		{/if}
 
-		{#if capsule}
-			<button type="button" class="text-button" onclick={() => (showQuote = !showQuote)}>
-				{showQuote ? 'Show the AI summary' : 'Show the report text'}
-			</button>
-		{:else if card.summary_available}
+		{#if card.summary_available}
 			<div class="ask" aria-live="polite">
 				{#if summaryState === 'failed'}
-					<p class="byline">Summary unavailable right now.</p>
+					<p class="byline">Key facts unavailable right now.</p>
 					<button type="button" class="text-button" onclick={summarize}>Try again</button>
-				{:else if summaryState === 'quota'}
-					<p class="byline">AI summaries are paused for this month. The source is one tap away.</p>
+				{:else if summaryState === 'quota' && !capsule}
+					<p class="byline">AI key facts are paused for this month. The source is one tap away.</p>
 				{:else}
 					<button
 						type="button"
 						class="summarize"
+						aria-expanded={showFacts}
 						disabled={summaryState === 'loading'}
-						onclick={summarize}
+						onclick={toggleFacts}
 					>
 						<span aria-hidden="true">✦</span>
-						{summaryState === 'loading' ? 'Getting the key facts…' : 'Key facts (AI)'}
+						{summaryState === 'loading'
+							? 'Getting the key facts…'
+							: showFacts
+								? 'Show the report text'
+								: 'Key facts (AI)'}
 					</button>
 				{/if}
 			</div>

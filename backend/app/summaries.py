@@ -20,26 +20,50 @@ from typing import Protocol
 from app.config import Settings
 from app.source import connect_readonly
 
-FIELDS = ("what", "who", "response", "impact")
-MAX_FIELD_WORDS = 30
+# The model picks the 1-4 labels that fit the report; the UI shows them as given.
+LABELS = (
+    "What happened",
+    "Who is affected",
+    "Response",
+    "Key figures",
+    "Needs",
+    "Funding",
+    "Key finding",
+    "What it shows",
+)
+MAX_LINES = 4
+SHORT_SOURCE_WORDS = 250  # below this, at most SHORT_MAX_LINES lines
+SHORT_MAX_LINES = 2
+MAX_LINE_WORDS = 25
 SOURCE_WORDS = 1500
 MAX_ATTEMPTS = 3
 STALE_AFTER = timedelta(minutes=2)  # a 'generating' row older than this was abandoned
 
 _HEADER = re.compile(r"^\[[^\]]*\]\s*")
-_NUMBER = re.compile(r"\d(?:[\d,.\s]*\d)?")
 
-SYSTEM_PROMPT = """You summarize one humanitarian report for a news feed.
-Return JSON with these fields, each ONE short line in plain English (max 20 words):
-- what: what happened, where and when.
-- who: who is affected and which organizations are responding.
-- response: what is being done or asked for.
-- impact: the key figures (people, funding, casualties, displacement).
+SYSTEM_PROMPT = (
+    """You turn one humanitarian report into a few key facts for a news feed.
+Return JSON: {"lines": [{"label": ..., "text": ...}]}.
+
+Pick the lines that matter most for THIS kind of report, most important first:
+- News or press release: usually "What happened" and "Who is affected".
+- Situation report or update: "Key figures", "Response", maybe "Needs".
+- Appeal or funding document: "Funding" and "Who is affected".
+- Assessment or analysis: "Key finding" and "Needs".
+- Map or infographic: "What it shows" and "Key figures".
+Labels must be exactly one of: """
+    + ", ".join(f'"{x}"' for x in LABELS)
+    + """.
+
+Length: as short as the report allows. A short report gets 1 or 2 lines; never more
+than 4. Each line is one plain sentence fragment, ideally under 12 words, never over 20.
 Rules:
-- Use only facts stated in the report. Never guess or add outside knowledge.
-- If the report does not say something, return an empty string for that field.
-- Copy every number exactly as written in the report (same digits and separators).
-- No opinions, no adjectives like "devastating", no markdown."""
+- Use only facts stated in the report. Never guess, never add outside knowledge.
+- Leave out anything the report does not say. Do not use a label twice.
+- Copy every number exactly as written in the report. Do not add numbers up.
+- Write in English even if the report is not. No opinions, no adjectives like
+  "devastating", no markdown."""
+)
 
 
 class SummaryError(Exception):
@@ -52,7 +76,7 @@ class QuotaReached(Exception):
 
 @dataclass
 class Generated:
-    capsule: dict[str, str]
+    capsule: dict
     model: str
     tokens_in: int = 0
     tokens_out: int = 0
@@ -73,15 +97,12 @@ class FakeProvider:
     model = "fake"
 
     def summarize(self, title: str, text: str) -> Generated:
-        numbers = _NUMBER.findall(text)
         first_sentence = re.split(r"(?<=[.!?])\s", text.strip(), maxsplit=1)[0]
+        lines = [{"label": "What happened", "text": " ".join(title.split()[:12])}]
+        if len(text.split()) >= SHORT_SOURCE_WORDS:
+            lines.append({"label": "Response", "text": " ".join(first_sentence.split()[:12])})
         return Generated(
-            capsule={
-                "what": " ".join(title.split()[:15]),
-                "who": "",
-                "response": " ".join(first_sentence.split()[:20]),
-                "impact": f"{numbers[0].strip()} mentioned in the report" if numbers else "",
-            },
+            capsule={"lines": lines},
             model=self.model,
             tokens_in=len(text.split()),
             tokens_out=40,
@@ -91,10 +112,18 @@ class FakeProvider:
 class GeminiProvider:
     URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
-    def __init__(self, api_key: str, model: str, timeout: float):
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        timeout: float,
+        max_output_tokens: int = 400,
+        thinking: str = "low",
+    ):
         if not api_key:
             raise SummaryError("LLM API key is not set")
         self._key, self.model, self._timeout = api_key, model, timeout
+        self._max_out, self._thinking = max_output_tokens, thinking
 
     def summarize(self, title: str, text: str) -> Generated:
         body = {
@@ -102,11 +131,27 @@ class GeminiProvider:
             "contents": [{"role": "user", "parts": [{"text": f"Title: {title}\n\n{text}"}]}],
             "generationConfig": {
                 "temperature": 0.1,
+                # A capsule is ~100 tokens. Thinking tokens are billed as output, and this
+                # is extraction, not reasoning, so keep thinking minimal and cap the total.
+                "maxOutputTokens": self._max_out,
+                "thinkingConfig": {"thinkingLevel": self._thinking},
                 "responseMimeType": "application/json",
                 "responseSchema": {
                     "type": "OBJECT",
-                    "properties": {f: {"type": "STRING"} for f in FIELDS},
-                    "required": list(FIELDS),
+                    "properties": {
+                        "lines": {
+                            "type": "ARRAY",
+                            "items": {
+                                "type": "OBJECT",
+                                "properties": {
+                                    "label": {"type": "STRING", "enum": list(LABELS)},
+                                    "text": {"type": "STRING"},
+                                },
+                                "required": ["label", "text"],
+                            },
+                        }
+                    },
+                    "required": ["lines"],
                 },
             },
         }
@@ -140,7 +185,11 @@ class GeminiProvider:
 def make_provider(settings: Settings) -> Provider:
     if settings.llm_provider == "gemini":
         return GeminiProvider(
-            settings.llm_api_key, settings.llm_model, settings.llm_timeout_seconds
+            settings.llm_api_key,
+            settings.llm_model,
+            settings.llm_timeout_seconds,
+            settings.llm_max_output_tokens,
+            settings.llm_thinking,
         )
     return FakeProvider()
 
@@ -164,34 +213,58 @@ def source_text(source_db: Path, report_id: str, max_words: int = SOURCE_WORDS) 
     return " ".join(words[:max_words])
 
 
-def _digits(value: str) -> str:
-    return re.sub(r"[,.\s]", "", value)
+_SEP = "[,.\u00a0\u202f ]"  # thousands/decimal separators: comma, dot, (narrow) no-break space
 
 
-def check_capsule(capsule: object, text: str) -> dict[str, str]:
+def _figures(value: str) -> list[str]:
+    """Numbers in a capsule line, as digit groups: '1,200,000' and '996 364' each count once."""
+    return re.findall(r"\d+(?:" + _SEP + r"\d+)*", value)
+
+
+def _in_source(figure: str, source: str) -> bool:
+    """True if the figure is written in the source, whatever separators each side uses.
+
+    The match may not continue into a longer number ('1,200' is not in '1,200,000'),
+    but a space-separated neighbour in a table is fine ('920 736' in '920 736 254 300').
+    """
+    digits = re.sub(r"\D", "", figure)
+    body = "".join(d + _SEP + "?" for d in digits[:-1]) + digits[-1]
+    return re.search(r"(?<![\d,.])" + body + r"(?![\d]|[,.]\d)", source) is not None
+
+
+def check_capsule(capsule: object, text: str) -> dict:
     """Clean the model's capsule, or raise SummaryError if it cannot be trusted.
 
     text is everything the model saw (title and body): every figure must appear in it.
+    Short sources get short capsules: the line limit is enforced, not just requested.
     """
-    if not isinstance(capsule, dict):
-        raise SummaryError("capsule is not an object")
-    clean: dict[str, str] = {}
-    for field in FIELDS:
-        value = capsule.get(field) or ""
+    lines = capsule.get("lines") if isinstance(capsule, dict) else None
+    if not isinstance(lines, list):
+        raise SummaryError("capsule has no lines")
+    clean: list[dict[str, str]] = []
+    for line in lines:
+        if not isinstance(line, dict):
+            raise SummaryError("line is not an object")
+        label, value = line.get("label"), line.get("text")
+        if label not in LABELS:
+            raise SummaryError("unknown label")
         if not isinstance(value, str):
-            raise SummaryError(f"{field} is not text")
+            raise SummaryError("line is not text")
         value = " ".join(value.split())
-        if len(value.split()) > MAX_FIELD_WORDS:
-            raise SummaryError(f"{field} is too long")
-        clean[field] = value
-    if not any(clean.values()):
+        if not value:
+            continue
+        if len(value.split()) > MAX_LINE_WORDS:
+            raise SummaryError("line is too long")
+        if any(c["label"] == label for c in clean):
+            raise SummaryError("label used twice")
+        for figure in _figures(value):
+            if not _in_source(figure, text):
+                raise SummaryError(f"figure not in source: {label}")
+        clean.append({"label": label, "text": value})
+    if not clean:
         raise SummaryError("capsule is empty")
-    source_numbers = {_digits(n) for n in _NUMBER.findall(text)}
-    for field, value in clean.items():
-        for number in _NUMBER.findall(value):
-            if _digits(number) not in source_numbers:
-                raise SummaryError(f"figure not in source: {field}")
-    return clean
+    limit = SHORT_MAX_LINES if len(text.split()) < SHORT_SOURCE_WORDS else MAX_LINES
+    return {"lines": clean[:limit]}
 
 
 # ---- Generate once -------------------------------------------------------------------
@@ -267,18 +340,17 @@ def request_summary(
     card = conn.execute("SELECT title, source_id FROM cards WHERE id = ?", [card_id]).fetchone()
     try:
         text = source_text(settings.source_db_path, card["source_id"])
-        if len(text.split()) < 40:
+        if len(text.split()) < 25:
             raise SummaryError("not enough source text")
         generated = provider.summarize(card["title"], text)
         _record_cost(conn, card_id, generated, settings)  # counts even if the checks fail
         capsule = check_capsule(generated.capsule, f"{card['title']}\n{text}")
+        _publish(conn, card_id, capsule, generated.model)
     except SummaryError as exc:
         _fail(conn, card_id, str(exc))
-        return get_summary(conn, card_id)
     except Exception:  # noqa: BLE001 — never leave the lock held
         _fail(conn, card_id, "internal error")
         raise
-    _publish(conn, card_id, capsule, generated.model)
     return get_summary(conn, card_id)
 
 
@@ -310,7 +382,7 @@ def _record_cost(
     )
 
 
-def _publish(conn: sqlite3.Connection, card_id: int, capsule: dict[str, str], model: str) -> None:
+def _publish(conn: sqlite3.Connection, card_id: int, capsule: dict, model: str) -> None:
     now = _iso(_now())
     text = json.dumps(capsule, ensure_ascii=False)
     conn.execute("BEGIN IMMEDIATE")
@@ -335,5 +407,16 @@ def _publish(conn: sqlite3.Connection, card_id: int, capsule: dict[str, str], mo
 
 
 def drop_fake(conn: sqlite3.Connection) -> int:
-    """Remove summaries made by the fake provider (development only)."""
-    return conn.execute("DELETE FROM summaries WHERE model = 'fake'").rowcount
+    """Remove summaries made by the fake provider (development only), with their history.
+
+    The history goes first: SQLite may reuse a deleted summary id, and a leftover
+    version row would then block the next publish under that id.
+    """
+    conn.execute("BEGIN IMMEDIATE")
+    conn.execute(
+        """DELETE FROM summary_versions WHERE model = 'fake'
+              OR summary_id IN (SELECT id FROM summaries WHERE model = 'fake')"""
+    )
+    count = conn.execute("DELETE FROM summaries WHERE model = 'fake'").rowcount
+    conn.execute("COMMIT")
+    return count

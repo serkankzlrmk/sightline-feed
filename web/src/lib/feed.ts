@@ -2,15 +2,8 @@
 
 export type Country = { name: string; iso3: string | null };
 
-/** AI summary as labeled one-liners. Empty strings mean the report did not say. */
-export type Capsule = { what: string; who: string; response: string; impact: string };
-
-export const CAPSULE_LABELS: [keyof Capsule, string][] = [
-	['what', 'What happened'],
-	['who', 'Who'],
-	['response', 'Response'],
-	['impact', 'Impact']
-];
+/** AI summary: 1-4 short labeled lines, chosen by the model to fit the report. */
+export type Capsule = { lines: { label: string; text: string }[] };
 
 export type SummaryResult = {
 	status: 'none' | 'generating' | 'published' | 'failed' | 'in_review' | 'quota' | 'unavailable';
