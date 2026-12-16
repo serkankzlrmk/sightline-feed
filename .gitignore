@@ -42,3 +42,6 @@ docs/
 
 # Local editor/agent config
 .claude/
+
+# Brand assets (logo) are not covered by the code license and stay out of the repo
+web/static/brand/

@@ -20,8 +20,9 @@ CONTRACT: dict[str, set[str]] = {
         "url",
         "format_type",
         "language",
+        "ingested_at",
     },
-    "reports": {"report_id", "countries"},
+    "reports": {"report_id", "countries", "themes"},
     "chunks": {"report_id", "chunk_index", "source_type", "content"},
 }
 
@@ -40,6 +41,7 @@ class SourceReport:
     format_type: str | None
     language: str | None
     countries: tuple[str, ...]
+    themes: tuple[str, ...]
     lead_text: str | None  # first text chunk (HTML body preferred over PDF)
 
 
@@ -68,7 +70,7 @@ def iter_reports(conn: sqlite3.Connection) -> Iterator[SourceReport]:
     rows = conn.execute(
         """
         SELECT d.report_id, d.title, d.published_at, d.publisher, d.url, d.format_type,
-               d.language, r.countries,
+               d.language, r.countries, r.themes,
                (SELECT c.content FROM chunks c
                  WHERE c.report_id = d.report_id
                  ORDER BY (c.source_type = 'html') DESC, c.chunk_index
@@ -87,17 +89,23 @@ def iter_reports(conn: sqlite3.Connection) -> Iterator[SourceReport]:
             url=row["url"] or None,
             format_type=row["format_type"] or None,
             language=row["language"] or None,
-            countries=_parse_countries(row["countries"]),
+            countries=_parse_list(row["countries"]),
+            themes=_parse_list(row["themes"]),
             lead_text=row["lead_text"],
         )
 
 
-def _parse_countries(raw: str | None) -> tuple[str, ...]:
+def _parse_list(raw: str | None) -> tuple[str, ...]:
     try:
         values = json.loads(raw) if raw else []
     except json.JSONDecodeError:
         return ()
     return tuple(dict.fromkeys(v.strip() for v in values if isinstance(v, str) and v.strip()))
+
+
+def newest_ingested_at(conn: sqlite3.Connection) -> str | None:
+    """When the newest report entered the source: the honest 'data as of' time."""
+    return conn.execute("SELECT MAX(ingested_at) FROM v_reports_dashboard").fetchone()[0]
 
 
 def source_status(path: Path) -> dict:

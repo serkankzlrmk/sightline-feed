@@ -7,8 +7,8 @@ from app.sync import sync
 from tests.conftest import report, write_source_db
 
 REPORTS = [
-    report(1, date="2026-12-10", countries=["Sudan"]),
-    report(2, date="2026-12-12", countries=["Chad"]),
+    report(1, date="2026-12-10", countries=["Sudan"], themes=["Health", "Food and Nutrition"]),
+    report(2, date="2026-12-12", countries=["Chad"], themes=["Education"]),
     report(3, date="2026-12-12", countries=["Sudan", "Chad"]),
     report(4, date="2026-12-14", countries=["World"], source="ACLED"),
     report(5, date="2026-12-14", countries=["Yemen"], url="javascript:alert(1)"),
@@ -42,7 +42,8 @@ def test_feed_is_newest_first(client):
     assert dates == sorted(dates, reverse=True)
     assert len(body["cards"]) == 5
     assert body["next_cursor"] is None
-    assert body["last_sync"]["finished_at"]
+    assert body["freshness"]["data_as_of"] == "2026-12-15T06:00:00+00:00"
+    assert body["freshness"]["synced_at"]
 
 
 def test_feed_cache_header(client):
@@ -130,3 +131,31 @@ def test_redirect_counts_click(client):
 def test_redirect_refuses_non_http_links(client):
     yemen = ids(client.get("/feed/v1", params={"country": "YEM"}).json())[0]
     assert client.get(f"/r/{yemen}").status_code == 404
+
+
+def test_theme_filter(client):
+    body = client.get("/feed/v1", params={"theme": "Food and Nutrition"}).json()
+    assert source_ids(client, body) == ["1"]
+    assert body["cards"][0]["themes"] == ["Health", "Food and Nutrition"]
+    both = client.get("/feed/v1", params={"theme": "Education,Food and Nutrition"}).json()
+    assert sorted(source_ids(client, both)) == ["1", "2"]
+
+
+def test_theme_and_country_combine(client):
+    body = client.get("/feed/v1", params={"theme": "Health", "country": "TCD"}).json()
+    assert sorted(source_ids(client, body)) == ["3"]
+
+
+def test_filters_endpoint(client):
+    body = client.get("/feed/v1/filters").json()
+    countries = {c["iso3"]: c["count"] for c in body["countries"]}
+    assert countries == {"SDN": 2, "TCD": 2, "YEM": 1}  # "World" has no ISO3: not listed
+    themes = {t["name"]: t["count"] for t in body["themes"]}
+    assert themes == {"Health": 4, "Food and Nutrition": 1, "Education": 1}
+    assert body["freshness"]["data_as_of"]
+
+
+def test_freshness_is_null_before_any_sync(tmp_path, monkeypatch):
+    monkeypatch.setattr(main.settings, "db_path", tmp_path / "empty.db")
+    with TestClient(main.app) as c:
+        assert c.get("/feed/v1").json()["freshness"] == {"data_as_of": None, "synced_at": None}

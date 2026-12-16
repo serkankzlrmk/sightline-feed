@@ -15,7 +15,13 @@ from pathlib import Path
 from app.config import get_settings
 from app.countries import to_iso3
 from app.db import connect, migrate
-from app.source import SourceReport, check_contract, connect_readonly, iter_reports
+from app.source import (
+    SourceReport,
+    check_contract,
+    connect_readonly,
+    iter_reports,
+    newest_ingested_at,
+)
 
 SOURCE = "reliefweb"
 QUOTE_MAX_CHARS = 320
@@ -36,6 +42,7 @@ class SyncResult:
     seen: int = 0
     inserted: int = 0
     updated: int = 0
+    source_newest_at: str | None = None
 
 
 def make_quote(text: str | None, max_chars: int = QUOTE_MAX_CHARS) -> str | None:
@@ -97,6 +104,7 @@ def sync(feed: sqlite3.Connection, source_path: Path) -> SyncResult:
         with connect_readonly(source_path) as src:
             check_contract(src)
             reports = list(iter_reports(src))
+            result.source_newest_at = newest_ingested_at(src)
         _apply(feed, reports, result)
     except Exception as exc:
         _finish(feed, result, "failed", error=f"{type(exc).__name__}: {exc}"[:500])
@@ -116,6 +124,7 @@ def _apply(feed: sqlite3.Connection, reports: list[SourceReport], result: SyncRe
             fields = card_fields(report)
             values = tuple(fields[f] for f in FIELDS)
             countries = tuple((name, to_iso3(name)) for name in report.countries)
+            themes = report.themes
             current = existing.get(source_id)
             if current is None:
                 card_id = feed.execute(
@@ -123,9 +132,9 @@ def _apply(feed: sqlite3.Connection, reports: list[SourceReport], result: SyncRe
                     f"VALUES (?, ?, {', '.join('?' * len(FIELDS))})",
                     [SOURCE, source_id, *values],
                 ).lastrowid
-                _write_countries(feed, card_id, countries)
+                _write_related(feed, card_id, countries, themes)
                 result.inserted += 1
-            elif current[1] != values or current[2] != countries:
+            elif current[1:] != (values, countries, themes):
                 card_id = current[0]
                 assignments = ", ".join(f"{f} = ?" for f in FIELDS)
                 feed.execute(
@@ -134,7 +143,8 @@ def _apply(feed: sqlite3.Connection, reports: list[SourceReport], result: SyncRe
                     [*values, card_id],
                 )
                 feed.execute("DELETE FROM card_countries WHERE card_id = ?", [card_id])
-                _write_countries(feed, card_id, countries)
+                feed.execute("DELETE FROM card_themes WHERE card_id = ?", [card_id])
+                _write_related(feed, card_id, countries, themes)
                 result.updated += 1
         feed.execute("COMMIT")
     except Exception:
@@ -142,22 +152,35 @@ def _apply(feed: sqlite3.Connection, reports: list[SourceReport], result: SyncRe
         raise
 
 
-def _load_existing(feed: sqlite3.Connection) -> dict[str, tuple[int, tuple, tuple]]:
+def _load_existing(feed: sqlite3.Connection) -> dict[str, tuple[int, tuple, tuple, tuple]]:
     countries: dict[int, list] = {}
     for row in feed.execute("SELECT card_id, name, iso3 FROM card_countries ORDER BY rowid"):
         countries.setdefault(row[0], []).append((row[1], row[2]))
+    themes: dict[int, list] = {}
+    for row in feed.execute("SELECT card_id, name FROM card_themes ORDER BY rowid"):
+        themes.setdefault(row[0], []).append(row[1])
     existing = {}
     for row in feed.execute(
         f"SELECT id, source_id, {', '.join(FIELDS)} FROM cards WHERE source = ?", [SOURCE]
     ):
-        existing[row[1]] = (row[0], tuple(row[2:]), tuple(countries.get(row[0], [])))
+        card_id = row[0]
+        existing[row[1]] = (
+            card_id,
+            tuple(row[2:]),
+            tuple(countries.get(card_id, [])),
+            tuple(themes.get(card_id, [])),
+        )
     return existing
 
 
-def _write_countries(feed: sqlite3.Connection, card_id: int, countries: tuple) -> None:
+def _write_related(feed: sqlite3.Connection, card_id: int, countries: tuple, themes: tuple) -> None:
     feed.executemany(
         "INSERT INTO card_countries (card_id, name, iso3) VALUES (?, ?, ?)",
         [(card_id, name, iso3) for name, iso3 in countries],
+    )
+    feed.executemany(
+        "INSERT INTO card_themes (card_id, name) VALUES (?, ?)",
+        [(card_id, name) for name in themes],
     )
 
 
@@ -166,8 +189,17 @@ def _finish(
 ) -> None:
     feed.execute(
         """UPDATE sync_runs SET status = ?, error = ?, rows_seen = ?, rows_inserted = ?,
-           rows_updated = ?, finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?""",
-        [status, error, result.seen, result.inserted, result.updated, result.run_id],
+           rows_updated = ?, source_newest_at = ?,
+           finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?""",
+        [
+            status,
+            error,
+            result.seen,
+            result.inserted,
+            result.updated,
+            result.source_newest_at,
+            result.run_id,
+        ],
     )
 
 

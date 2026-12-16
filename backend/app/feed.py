@@ -44,6 +44,7 @@ def list_cards(
     conn: sqlite3.Connection,
     *,
     countries: list[str] | None = None,
+    themes: list[str] | None = None,
     since: str | None = None,
     cursor: Cursor | None = None,
     limit: int = DEFAULT_LIMIT,
@@ -58,6 +59,13 @@ def list_cards(
             f"WHERE cc.card_id = c.id AND cc.iso3 IN ({marks}))"
         )
         params += countries
+    if themes:
+        marks = ", ".join("?" * len(themes))
+        where.append(
+            "EXISTS (SELECT 1 FROM card_themes ct "
+            f"WHERE ct.card_id = c.id AND ct.name IN ({marks}))"
+        )
+        params += themes
     if since:
         where.append("COALESCE(c.published_at, '') >= ?")
         params.append(since)
@@ -94,12 +102,33 @@ def get_source_url(conn: sqlite3.Connection, card_id: int) -> str | None:
     return row["url"] if row else None
 
 
-def last_sync(conn: sqlite3.Connection) -> dict | None:
-    """Most recent successful sync, for the 'last updated' banner."""
+def freshness(conn: sqlite3.Connection) -> dict:
+    """For the 'Updated X ago' banner.
+
+    data_as_of: when the newest report entered the source (what the banner shows).
+    synced_at: when Feed last copied data. Both None if no sync has succeeded yet.
+    """
     row = conn.execute(
-        "SELECT finished_at FROM sync_runs WHERE status = 'ok' ORDER BY id DESC LIMIT 1"
+        "SELECT finished_at, source_newest_at FROM sync_runs "
+        "WHERE status = 'ok' ORDER BY id DESC LIMIT 1"
     ).fetchone()
-    return {"finished_at": row["finished_at"]} if row else None
+    if row is None:
+        return {"data_as_of": None, "synced_at": None}
+    return {"data_as_of": row["source_newest_at"], "synced_at": row["finished_at"]}
+
+
+def filter_options(conn: sqlite3.Connection) -> dict:
+    """Countries and themes that actually have cards, with counts, for the filter panel."""
+    countries = conn.execute(
+        """SELECT iso3, MIN(name) AS name, COUNT(DISTINCT card_id) AS count
+           FROM card_countries WHERE iso3 IS NOT NULL
+           GROUP BY iso3 ORDER BY name"""
+    ).fetchall()
+    themes = conn.execute(
+        """SELECT name, COUNT(*) AS count FROM card_themes
+           GROUP BY name ORDER BY count DESC, name"""
+    ).fetchall()
+    return {"countries": [dict(r) for r in countries], "themes": [dict(r) for r in themes]}
 
 
 def count_metric(conn: sqlite3.Connection, card_id: int, metric: str) -> None:
@@ -117,12 +146,18 @@ def _with_countries(conn: sqlite3.Connection, cards: list[dict]) -> list[dict]:
     by_id = {c["id"]: c for c in cards}
     for c in cards:
         c["countries"] = []
+        c["themes"] = []
     marks = ", ".join("?" * len(by_id))
     for row in conn.execute(
         f"SELECT card_id, name, iso3 FROM card_countries WHERE card_id IN ({marks}) ORDER BY rowid",
         list(by_id),
     ):
         by_id[row["card_id"]]["countries"].append({"name": row["name"], "iso3": row["iso3"]})
+    for row in conn.execute(
+        f"SELECT card_id, name FROM card_themes WHERE card_id IN ({marks}) ORDER BY rowid",
+        list(by_id),
+    ):
+        by_id[row["card_id"]]["themes"].append(row["name"])
     return cards
 
 
@@ -137,6 +172,7 @@ def to_public(card: dict) -> dict:
         "format_type": card["format_type"],
         "language": card["language"],
         "countries": card["countries"],
+        "themes": card["themes"],
         "event": (
             {"id": card["event_id"], "name": card["event_name"]} if card["event_id"] else None
         ),

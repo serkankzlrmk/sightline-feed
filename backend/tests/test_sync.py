@@ -163,3 +163,28 @@ def test_missing_source_is_recorded(feed, tmp_path):
     with pytest.raises(FileNotFoundError):
         sync(feed, tmp_path / "missing.db")
     assert last_run(feed)["status"] == "failed"
+
+
+def test_sync_stores_and_updates_themes(feed, tmp_path):
+    src = tmp_path / "src.db"
+    write_source_db(src, [report(1, themes=["Health", "Education"])])
+    sync(feed, src)
+    themes = lambda: [r[0] for r in feed.execute("SELECT name FROM card_themes ORDER BY rowid")]  # noqa: E731
+    assert themes() == ["Health", "Education"]
+    src.unlink()
+    write_source_db(src, [report(1, themes=["Education"])])
+    assert sync(feed, src).updated == 1
+    assert themes() == ["Education"]
+
+
+def test_sync_records_source_freshness(feed, tmp_path):
+    src = tmp_path / "src.db"
+    write_source_db(
+        src,
+        [
+            report(1, ingested_at="2026-12-14T06:00:00+00:00"),
+            report(2, ingested_at="2026-12-15T06:00:00+00:00"),
+        ],
+    )
+    sync(feed, src)
+    assert last_run(feed)["source_newest_at"] == "2026-12-15T06:00:00+00:00"

@@ -10,14 +10,15 @@ from app.db import connect, migrate
 SOURCE_SCHEMA = """
 CREATE TABLE reports (
     report_id INTEGER PRIMARY KEY, title TEXT, date TEXT, source TEXT, url TEXT,
-    countries TEXT, format_type TEXT, language TEXT
+    countries TEXT, themes TEXT, format_type TEXT, language TEXT, ingested_at TEXT
 );
 CREATE TABLE chunks (
     id INTEGER PRIMARY KEY, report_id INTEGER, chunk_index INTEGER,
     source_type TEXT, content TEXT
 );
 CREATE VIEW v_reports_dashboard AS
-SELECT report_id, title, date AS published_at, source AS publisher, url, format_type, language
+SELECT report_id, title, date AS published_at, source AS publisher, url, format_type, language,
+       ingested_at
 FROM reports;
 """
 
@@ -30,6 +31,8 @@ def report(report_id, **overrides):
         "source": "OCHA",
         "url": f"https://reliefweb.int/node/{report_id}",
         "countries": ["Sudan"],
+        "themes": ["Health"],
+        "ingested_at": "2026-12-15T06:00:00+00:00",
         "format_type": "Situation Report",
         "language": "en",
         "chunks": [("html", 0, "[REPORT: x | SOURCE: OCHA]\nFighting displaced 10,000 people.")],
@@ -43,7 +46,7 @@ def write_source_db(path, reports):
     conn.executescript(SOURCE_SCHEMA)
     for r in reports:
         conn.execute(
-            "INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 r["report_id"],
                 r["title"],
@@ -51,8 +54,10 @@ def write_source_db(path, reports):
                 r["source"],
                 r["url"],
                 json.dumps(r["countries"]),
+                json.dumps(r["themes"]),
                 r["format_type"],
                 r["language"],
+                r["ingested_at"],
             ],
         )
         for source_type, index, content in r["chunks"]:

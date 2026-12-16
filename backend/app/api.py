@@ -18,6 +18,7 @@ router = APIRouter()
 
 ISO3 = re.compile(r"^[A-Za-z]{3}$")
 MAX_COUNTRIES = 50
+MAX_THEMES = 25
 FEED_CACHE = "public, max-age=60"  # same response for everyone: personalization is on device
 
 
@@ -41,6 +42,15 @@ def parse_countries(raw: str | None) -> list[str] | None:
     return [c.upper() for c in codes] or None
 
 
+def parse_themes(raw: str | None) -> list[str] | None:
+    if not raw:
+        return None
+    names = [t.strip() for t in raw.split(",") if t.strip()]
+    if len(names) > MAX_THEMES or any(len(t) > 80 for t in names):
+        raise HTTPException(422, "theme must be comma-separated theme names")
+    return names or None
+
+
 def parse_since(raw: str | None) -> str | None:
     if not raw:
         return None
@@ -50,19 +60,19 @@ def parse_since(raw: str | None) -> str | None:
         raise HTTPException(422, "since must be a date: YYYY-MM-DD") from exc
 
 
-def feed_page(db, response, *, countries, since, cursor, limit) -> dict:
+def feed_page(db, response, *, countries, since, cursor, limit, themes=None) -> dict:
     try:
         position = feed.Cursor.decode(cursor) if cursor else None
     except feed.InvalidCursor as exc:
         raise HTTPException(422, "invalid cursor") from exc
     cards, next_cursor = feed.list_cards(
-        db, countries=countries, since=since, cursor=position, limit=limit
+        db, countries=countries, themes=themes, since=since, cursor=position, limit=limit
     )
     response.headers["Cache-Control"] = FEED_CACHE
     return {
         "cards": cards,
         "next_cursor": next_cursor.encode() if next_cursor else None,
-        "last_sync": feed.last_sync(db),
+        "freshness": feed.freshness(db),
     }
 
 
@@ -74,19 +84,32 @@ def get_feed(
     db: Db,
     response: Response,
     country: str | None = None,
+    theme: str | None = None,
     since: str | None = None,
     cursor: str | None = None,
     limit: Limit = feed.DEFAULT_LIMIT,
 ) -> dict:
-    """Chronological feed, newest first. `country` = comma-separated ISO3 codes."""
+    """Chronological feed, newest first.
+
+    country: comma-separated ISO3 codes. theme: comma-separated theme names.
+    since: YYYY-MM-DD (publication dates have no time, so filters are day-based).
+    """
     return feed_page(
         db,
         response,
         countries=parse_countries(country),
+        themes=parse_themes(theme),
         since=parse_since(since),
         cursor=cursor,
         limit=limit,
     )
+
+
+@router.get("/feed/v1/filters")
+def get_filters(db: Db, response: Response) -> dict:
+    """Countries and themes that have cards, with counts, plus data freshness."""
+    response.headers["Cache-Control"] = "public, max-age=300"
+    return {**feed.filter_options(db), "freshness": feed.freshness(db)}
 
 
 @router.get("/feed/v1/countries/{iso3}")

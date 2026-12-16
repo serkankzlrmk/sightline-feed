@@ -3,6 +3,7 @@ import sqlite3
 from fastapi.testclient import TestClient
 
 from app import main
+from app.db import migrations
 from app.source import source_status
 
 
@@ -58,4 +59,4 @@ def test_startup_creates_feed_db(tmp_path, monkeypatch):
     with TestClient(main.app) as client:
         body = client.get("/health").json()
     assert body["status"] == "ok"
-    assert body["feed_db"] == {"ok": True, "schema_version": 1, "cards": 0}
+    assert body["feed_db"] == {"ok": True, "schema_version": len(migrations()), "cards": 0}
