@@ -8,7 +8,8 @@
 	import {
 		activeFilterCount,
 		filtersToParams,
-		updatedLabel,
+		depthStyle,
+		updatedAt,
 		type Card,
 		type FeedPage,
 		type Filters
@@ -28,9 +29,14 @@
 	let showHint = $state(false);
 	let filtersOpen = $state(false);
 	let sentinel: HTMLElement | undefined = $state();
+	// Server renders UTC; the browser switches to the reader's own time zone.
+	let timeZone = $state('UTC');
+	// Which card is on screen, so the header text stays readable on dark cards.
+	let current = $state(0);
 
 	const cards = $derived([...(data.page?.cards ?? []), ...extra]);
-	const updated = $derived(updatedLabel(data.page?.freshness.data_as_of ?? null));
+	const updated = $derived(updatedAt(data.page?.freshness.data_as_of ?? null, timeZone));
+	const endStyle = $derived(depthStyle(cards.length));
 	const activeCount = $derived(activeFilterCount(data.filters));
 
 	// New filters → new first page from the server: reset the appended pages.
@@ -65,6 +71,10 @@
 	}
 
 	onMount(() => {
+		timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+		const track = () => (current = Math.round(window.scrollY / window.innerHeight));
+		window.addEventListener('scroll', track, { passive: true });
+
 		// Filters live on the device. Restore them when the URL has none.
 		const url = new URL(location.href);
 		const saved = localStorage.getItem(FILTERS_KEY);
@@ -86,6 +96,7 @@
 			};
 			window.addEventListener('scroll', hide, { passive: true });
 		}
+		return () => window.removeEventListener('scroll', track);
 	});
 
 	// Load the next page a little before the reader reaches the end.
@@ -119,7 +130,12 @@
 	/>
 </svelte:head>
 
-<FeedHeader {updated} {activeCount} onFilters={() => (filtersOpen = true)} />
+<FeedHeader
+	{updated}
+	{activeCount}
+	deep={cards.length > 0 && depthStyle(Math.min(current, cards.length)).deep}
+	onFilters={() => (filtersOpen = true)}
+/>
 
 <main class="feed" aria-label="Reports">
 	{#if data.error}
@@ -134,10 +150,16 @@
 		</div>
 	{:else}
 		{#each cards as card, i (card.id)}
-			<FeedCard {card} hint={i === 0 && showHint} />
+			<FeedCard {card} index={i} hint={i === 0 && showHint} />
 		{/each}
 
-		<div bind:this={sentinel} class="end" aria-live="polite">
+		<div
+			bind:this={sentinel}
+			class="end"
+			class:deep={endStyle.deep}
+			style={endStyle.vars}
+			aria-live="polite"
+		>
 			{#if loadingMore}
 				<p>Loading more reports…</p>
 			{:else if moreError}
@@ -170,6 +192,18 @@
 	.end {
 		min-height: 60dvh;
 		scroll-snap-align: end;
+	}
+	.end {
+		background: var(--bg-top-light);
+	}
+	.end.deep {
+		color: #b9c6d1;
+	}
+	@media (prefers-color-scheme: dark) {
+		.end {
+			background: var(--bg-top-dark);
+			color: #b9c6d1;
+		}
 	}
 	.state {
 		min-height: 100dvh;

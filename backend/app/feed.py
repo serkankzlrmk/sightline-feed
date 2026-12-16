@@ -118,18 +118,31 @@ def freshness(conn: sqlite3.Connection) -> dict:
     return {"data_as_of": row["source_newest_at"], "synced_at": row["finished_at"]}
 
 
-def filter_options(conn: sqlite3.Connection) -> dict:
-    """Countries and themes that actually have cards, with counts, for the filter panel."""
-    countries = conn.execute(
+def filter_options(conn: sqlite3.Connection, countries: list[str] | None = None) -> dict:
+    """Countries and themes that actually have cards, with counts, for the filter panel.
+
+    With countries (ISO3), themes are counted only over cards in those countries, so the
+    panel never offers a theme that would return nothing.
+    """
+    all_countries = conn.execute(
         """SELECT iso3, MIN(name) AS name, COUNT(DISTINCT card_id) AS count
            FROM card_countries WHERE iso3 IS NOT NULL
            GROUP BY iso3 ORDER BY name"""
     ).fetchall()
+    where, params = "", []
+    if countries:
+        marks = ", ".join("?" * len(countries))
+        where = (
+            "WHERE EXISTS (SELECT 1 FROM card_countries cc "
+            f"WHERE cc.card_id = ct.card_id AND cc.iso3 IN ({marks}))"
+        )
+        params = countries
     themes = conn.execute(
-        """SELECT name, COUNT(*) AS count FROM card_themes
-           GROUP BY name ORDER BY count DESC, name"""
+        f"""SELECT name, COUNT(*) AS count FROM card_themes ct {where}
+            GROUP BY name ORDER BY count DESC, name""",
+        params,
     ).fetchall()
-    return {"countries": [dict(r) for r in countries], "themes": [dict(r) for r in themes]}
+    return {"countries": [dict(r) for r in all_countries], "themes": [dict(r) for r in themes]}
 
 
 def count_metric(conn: sqlite3.Connection, card_id: int, metric: str) -> None:

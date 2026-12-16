@@ -106,10 +106,14 @@ def get_feed(
 
 
 @router.get("/feed/v1/filters")
-def get_filters(db: Db, response: Response) -> dict:
-    """Countries and themes that have cards, with counts, plus data freshness."""
+def get_filters(db: Db, response: Response, country: Annotated[str | None, Query()] = None) -> dict:
+    """Countries and themes that have cards, with counts, plus data freshness.
+
+    ?country=SDN,TCD limits themes to those with cards in these countries.
+    """
     response.headers["Cache-Control"] = "public, max-age=300"
-    return {**feed.filter_options(db), "freshness": feed.freshness(db)}
+    options = feed.filter_options(db, parse_countries(country))
+    return {**options, "freshness": feed.freshness(db)}
 
 
 @router.get("/feed/v1/countries/{iso3}")

@@ -10,7 +10,9 @@ import {
 	formatDate,
 	sinceDate,
 	splitCountries,
-	updatedLabel
+	updatedAt,
+	depth,
+	depthStyle
 } from './feed';
 
 const NOW = new Date('2026-12-16T18:00:00Z');
@@ -57,11 +59,12 @@ describe('display helpers', () => {
 		expect(formatDate('not a date')).toBeNull();
 	});
 
-	it('labels freshness honestly', () => {
-		expect(updatedLabel('2026-12-16T16:00:00Z', NOW)).toBe('Updated 2 hours ago');
-		expect(updatedLabel('2026-12-15T06:05:23.402633+00:00', NOW)).toBe('Updated yesterday');
-		expect(updatedLabel('2026-12-16T17:59:30Z', NOW)).toBe('Updated just now');
-		expect(updatedLabel(null, NOW)).toBeNull();
+	it('shows the exact update time', () => {
+		expect(updatedAt('2026-12-15T06:05:23.402633+00:00', 'UTC', NOW)).toBe('15 Dec, 06:05 UTC');
+		expect(updatedAt('2026-12-15T06:05:23Z', 'Europe/Istanbul', NOW)).toBe('15 Dec, 09:05 GMT+3');
+		expect(updatedAt('2025-12-31T22:00:00Z', 'UTC', NOW)).toBe('31 Dec 2025, 22:00 UTC');
+		expect(updatedAt(null)).toBeNull();
+		expect(updatedAt('garbage')).toBeNull();
 	});
 
 	it('never loses a country', () => {
@@ -90,5 +93,20 @@ describe('story helpers', () => {
 	it('compacts counts', () => {
 		expect(compactCount(7)).toBe('7');
 		expect(compactCount(1234)).toBe('1.2K');
+	});
+});
+
+describe('depth', () => {
+	it('gets darker the further down', () => {
+		expect(depth(0)).toBe(0);
+		expect(depth(10)).toBeGreaterThan(depth(5));
+		expect(depth(1000)).toBeLessThanOrEqual(1);
+	});
+
+	it('switches to light text once, and stays there', () => {
+		const deep = Array.from({ length: 60 }, (_, i) => depthStyle(i).deep);
+		const first = deep.indexOf(true);
+		expect(first).toBeGreaterThan(3);
+		expect(deep.slice(first).every(Boolean)).toBe(true);
 	});
 });

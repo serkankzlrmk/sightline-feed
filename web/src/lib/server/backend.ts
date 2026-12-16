@@ -21,8 +21,10 @@ export function fetchFeed(fetchFn: typeof fetch, filters: Filters, cursor?: stri
 	return getJson<FeedPage>(fetchFn, `/feed/v1${query ? `?${query}` : ''}`);
 }
 
-export function fetchFilters(fetchFn: typeof fetch) {
-	return getJson<FilterOptions>(fetchFn, '/feed/v1/filters');
+/** Filter options; with countries, themes are limited to those countries' cards. */
+export function fetchFilters(fetchFn: typeof fetch, countries: string[] = []) {
+	const query = countries.length ? `?country=${encodeURIComponent(countries.join(','))}` : '';
+	return getJson<FilterOptions>(fetchFn, `/feed/v1/filters${query}`);
 }
 
 /** Where the backend would send the reader for this card, or null. */

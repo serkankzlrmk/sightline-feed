@@ -4,13 +4,13 @@
 	import { deviceId, isLiked, rememberLike } from '#lib/device.ts';
 	import {
 		compactCount,
-		countryHue,
+		depthStyle,
 		publishedLabel,
 		splitCountries,
 		type Card
 	} from '#lib/feed.ts';
 
-	let { card, hint = false }: { card: Card; hint?: boolean } = $props();
+	let { card, index = 0, hint = false }: { card: Card; index?: number; hint?: boolean } = $props();
 
 	let showAllCountries = $state(false);
 	let liked = $state(false);
@@ -24,7 +24,7 @@
 	});
 
 	const split = $derived(splitCountries(card.countries, 1));
-	const hue = $derived(countryHue(card.countries[0]?.name));
+	const look = $derived(depthStyle(index));
 	const when = $derived(publishedLabel(card.published_at));
 	const byline = $derived(
 		[card.publisher, when, card.language?.toUpperCase()].filter(Boolean).join(' · ')
@@ -80,7 +80,7 @@
 	}
 </script>
 
-<article class="story" style:--hue={hue} aria-labelledby={titleId}>
+<article class="story" class:deep={look.deep} style={look.vars} aria-labelledby={titleId}>
 	<div class="content">
 		<p class="kicker">
 			{#each showAllCountries ? card.countries : split.visible as country, i (country.name)}
@@ -177,10 +177,12 @@
 </article>
 
 <style>
+	/* Colours come from depth (see depthStyle): light near the top, dark further down. */
 	.story {
-		--tint-top: hsl(var(--hue) 45% 96%);
-		--tint-bottom: hsl(var(--hue) 35% 89%);
-		--kicker: hsl(var(--hue) 55% 32%);
+		--ink: #14202b;
+		--ink-2: #46525e;
+		--kicker: #0d5c7a;
+		--heart: #c0283f;
 		position: relative;
 		height: 100dvh;
 		min-height: 32rem;
@@ -190,14 +192,24 @@
 		flex-direction: column;
 		padding: calc(var(--header-height) + env(safe-area-inset-top) + var(--space-4)) var(--space-5)
 			max(var(--space-5), env(safe-area-inset-bottom));
-		background: linear-gradient(170deg, var(--tint-top), var(--tint-bottom));
+		background: linear-gradient(to bottom, var(--bg-top-light), var(--bg-bottom-light));
+		color: var(--ink);
 		overflow: hidden;
 	}
+	.story.deep {
+		--ink: #f2f6f9;
+		--ink-2: #b9c6d1;
+		--kicker: #8fd8f2;
+		--heart: #ff8a9b;
+	}
 	@media (prefers-color-scheme: dark) {
-		.story {
-			--tint-top: hsl(var(--hue) 35% 17%);
-			--tint-bottom: hsl(var(--hue) 25% 8%);
-			--kicker: hsl(var(--hue) 70% 78%);
+		.story,
+		.story.deep {
+			--ink: #f2f6f9;
+			--ink-2: #b9c6d1;
+			--kicker: #8fd8f2;
+			--heart: #ff8a9b;
+			background: linear-gradient(to bottom, var(--bg-top-dark), var(--bg-bottom-dark));
 		}
 	}
 	.content,
@@ -260,7 +272,7 @@
 	.byline {
 		margin: 0;
 		font-size: 0.9375rem;
-		color: var(--color-secondary);
+		color: var(--ink-2);
 	}
 	.quote {
 		margin: 0;
@@ -291,10 +303,15 @@
 		min-height: 48px;
 		padding: 0 var(--space-5);
 		border-radius: 999px;
-		background: var(--color-text);
-		color: var(--color-bg);
+		background: var(--ink);
+		color: var(--bg-top-light);
 		font-weight: 700;
 		text-decoration: none;
+	}
+	@media (prefers-color-scheme: dark) {
+		.source {
+			color: var(--bg-top-dark);
+		}
 	}
 	.side {
 		display: flex;
@@ -310,14 +327,15 @@
 		padding: 0 var(--space-2);
 		border: none;
 		border-radius: 999px;
-		background: color-mix(in srgb, var(--color-text) 8%, transparent);
+		background: color-mix(in srgb, var(--ink) 10%, transparent);
+		color: var(--ink);
 		cursor: pointer;
 	}
 	.icon path {
 		fill: none;
 	}
 	.icon.on {
-		color: var(--color-warm);
+		color: var(--heart);
 	}
 	.icon.on path {
 		fill: currentColor;
@@ -338,8 +356,8 @@
 		transform: translateX(-50%);
 		padding: var(--space-2) var(--space-4);
 		border-radius: 999px;
-		background: var(--color-text);
-		color: var(--color-bg);
+		background: var(--ink);
+		color: var(--bg-top-light);
 		font-size: 0.875rem;
 		white-space: nowrap;
 	}
@@ -353,7 +371,7 @@
 		gap: var(--space-1);
 		margin: var(--space-3) 0 0;
 		font-size: 0.8125rem;
-		color: var(--color-secondary);
+		color: var(--ink-2);
 	}
 	@media (prefers-reduced-motion: no-preference) {
 		.hint svg {

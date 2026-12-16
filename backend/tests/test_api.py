@@ -159,3 +159,16 @@ def test_freshness_is_null_before_any_sync(tmp_path, monkeypatch):
     monkeypatch.setattr(main.settings, "db_path", tmp_path / "empty.db")
     with TestClient(main.app) as c:
         assert c.get("/feed/v1").json()["freshness"] == {"data_as_of": None, "synced_at": None}
+
+
+def test_themes_follow_chosen_countries(client):
+    def themes(q):
+        return {t["name"]: t["count"] for t in client.get(f"/feed/v1/filters{q}").json()["themes"]}
+
+    # report 1: Sudan (Health, Food); 2: Chad (Education); 3: Sudan+Chad (Health by default)
+    assert themes("?country=SDN") == {"Health": 2, "Food and Nutrition": 1}
+    assert themes("?country=TCD") == {"Education": 1, "Health": 1}
+    assert themes("?country=SDN,TCD") == {"Health": 2, "Food and Nutrition": 1, "Education": 1}
+    assert themes("?country=YEM") == {"Health": 1}
+    assert themes("?country=FRA") == {}
+    assert client.get("/feed/v1/filters?country=xx1").status_code == 422

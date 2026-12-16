@@ -5,15 +5,18 @@
 	let {
 		updated = null,
 		activeCount = 0,
+		deep = false,
 		onFilters
 	}: {
 		updated?: string | null;
 		activeCount?: number;
+		/** Light text, for the dark backgrounds deep in the feed. */
+		deep?: boolean;
 		onFilters?: (e: MouseEvent) => void;
 	} = $props();
 </script>
 
-<header class="header">
+<header class="header" class:deep>
 	<div class="bar">
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- external link -->
 		<a href={SIGHTLINE_URL} class="brand" rel="noopener" target="_blank">
@@ -21,7 +24,9 @@
 			<span class="visually-hidden">Sightline (opens in a new tab)</span>
 		</a>
 		{#if onFilters}
-			<p class="updated">{updated ?? 'Update time unavailable'}</p>
+			<p class="updated">
+				{#if updated}<span class="label">Updated</span> {updated}{:else}Update time unavailable{/if}
+			</p>
 		{/if}
 		<div class="right">
 			<a class="connect" href={resolve('/connect')}>Connect AI</a>
@@ -56,12 +61,18 @@
 		position: fixed;
 		inset: 0 0 auto;
 		z-index: 10;
+		--ink: #14202b;
 		padding-top: env(safe-area-inset-top);
-		background: linear-gradient(
-			to bottom,
-			color-mix(in srgb, var(--color-bg) 85%, transparent),
-			transparent
-		);
+		color: var(--ink);
+		transition: color 0.3s;
+	}
+	.header.deep {
+		--ink: #f2f6f9;
+	}
+	@media (prefers-color-scheme: dark) {
+		.header {
+			--ink: #f2f6f9;
+		}
 	}
 	.bar {
 		height: var(--header-height);
@@ -82,9 +93,19 @@
 		border-radius: 8px;
 	}
 	.updated {
+		min-width: 0;
 		margin: 0;
-		font-size: 0.8125rem;
-		color: var(--color-secondary);
+		font-size: 0.75rem;
+		line-height: 1.25;
+		font-variant-numeric: tabular-nums;
+		opacity: 0.85;
+	}
+	.label {
+		display: block;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+		font-size: 0.6875rem;
 	}
 	.right {
 		display: flex;
@@ -100,9 +121,10 @@
 		border-radius: 999px;
 		font-size: 0.875rem;
 		font-weight: 700;
+		white-space: nowrap;
 		text-decoration: none;
-		color: var(--color-text);
-		background: color-mix(in srgb, var(--color-text) 8%, transparent);
+		color: var(--ink);
+		background: color-mix(in srgb, var(--ink) 10%, transparent);
 	}
 	.filters {
 		position: relative;
@@ -112,7 +134,8 @@
 		height: var(--tap);
 		border: none;
 		border-radius: 999px;
-		background: color-mix(in srgb, var(--color-text) 8%, transparent);
+		background: color-mix(in srgb, var(--ink) 10%, transparent);
+		color: var(--ink);
 		cursor: pointer;
 	}
 	.badge {
