@@ -1,4 +1,4 @@
-.PHONY: install dev-api dev-web test lint
+.PHONY: install dev-api dev-web test lint sync
 
 install:
 	cd backend && uv sync
@@ -17,3 +17,6 @@ test:
 lint:
 	cd backend && uv run ruff check . && uv run ruff format --check .
 	cd web && npm run check && npm run lint
+
+sync:
+	cd backend && uv run python -m app.sync

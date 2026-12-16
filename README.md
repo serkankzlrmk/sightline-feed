@@ -20,6 +20,7 @@ Requirements: Python 3.13 with [uv](https://docs.astral.sh/uv/), Node 22+.
 ```bash
 make install
 cp .env.example .env   # optional, defaults work locally
+make sync              # copy source reports into Feed's DB as cards
 make dev-api           # backend on http://localhost:8000
 make dev-web           # web client on http://localhost:5173
 make test
