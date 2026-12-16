@@ -2,6 +2,21 @@
 
 export type Country = { name: string; iso3: string | null };
 
+/** AI summary as labeled one-liners. Empty strings mean the report did not say. */
+export type Capsule = { what: string; who: string; response: string; impact: string };
+
+export const CAPSULE_LABELS: [keyof Capsule, string][] = [
+	['what', 'What happened'],
+	['who', 'Who'],
+	['response', 'Response'],
+	['impact', 'Impact']
+];
+
+export type SummaryResult = {
+	status: 'none' | 'generating' | 'published' | 'failed' | 'in_review' | 'quota' | 'unavailable';
+	capsule: Capsule | null;
+};
+
 export type Card = {
 	id: number;
 	title: string;
@@ -17,6 +32,7 @@ export type Card = {
 	license_policy: 'full' | 'quote_only' | 'link_only';
 	summary_available: boolean;
 	like_count: number;
+	summary: Capsule | null;
 	source_url: string | null;
 	source_redirect: string;
 };

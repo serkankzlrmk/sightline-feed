@@ -2,6 +2,7 @@
 
 import base64
 import binascii
+import json
 import sqlite3
 from dataclasses import dataclass
 
@@ -37,7 +38,9 @@ class Cursor:
 CARD_COLUMNS = """
     c.id, c.title, c.url, c.publisher, c.published_at, c.format_type, c.language,
     c.quote, c.trust_label, c.license_policy, c.event_id, c.event_name,
-    (SELECT COUNT(*) FROM likes l WHERE l.card_id = c.id) AS like_count
+    (SELECT COUNT(*) FROM likes l WHERE l.card_id = c.id) AS like_count,
+    (SELECT s.text FROM summaries s WHERE s.card_id = c.id AND s.status = 'published')
+        AS summary_text
 """
 
 
@@ -154,6 +157,12 @@ def count_metric(conn: sqlite3.Connection, card_id: int, metric: str) -> None:
     )
 
 
+def summary_allowed(conn: sqlite3.Connection, card_id: int) -> bool | None:
+    """None if the card does not exist; False if its licence forbids summaries."""
+    row = conn.execute("SELECT license_policy FROM cards WHERE id = ?", [card_id]).fetchone()
+    return None if row is None else row["license_policy"] != "link_only"
+
+
 def card_exists(conn: sqlite3.Connection, card_id: int) -> bool:
     return conn.execute("SELECT 1 FROM cards WHERE id = ?", [card_id]).fetchone() is not None
 
@@ -211,6 +220,10 @@ def to_public(card: dict) -> dict:
         "trust_label": card["trust_label"],
         "license_policy": card["license_policy"],
         "summary_available": not link_only,
+        # Stored capsule, when one was already generated: shown at once, no extra request.
+        "summary": (
+            json.loads(card["summary_text"]) if card["summary_text"] and not link_only else None
+        ),
         "like_count": card["like_count"],
         "source_url": card["url"],
         "source_redirect": f"/r/{card['id']}",

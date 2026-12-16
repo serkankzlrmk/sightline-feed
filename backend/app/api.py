@@ -8,9 +8,9 @@ from typing import Annotated
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
-from app import feed, voters
+from app import feed, summaries, voters
 from app.config import get_settings
 from app.db import connect
 
@@ -180,3 +180,37 @@ def count_share(card_id: int, db: Db) -> Response:
     _existing_card(db, card_id)
     feed.count_metric(db, card_id, "share")
     return Response(status_code=204)
+
+
+def _summarizable(db: sqlite3.Connection, card_id: int) -> None:
+    allowed = feed.summary_allowed(db, card_id)
+    if allowed is None:
+        raise HTTPException(404, "card not found")
+    if not allowed:
+        raise HTTPException(403, "the source licence does not allow summaries")
+
+
+@router.get("/feed/v1/items/{card_id}/summary")
+def get_summary(card_id: int, db: Db, response: Response) -> dict:
+    _summarizable(db, card_id)
+    response.headers["Cache-Control"] = "no-store"
+    return summaries.get_summary(db, card_id)
+
+
+@router.post("/feed/v1/items/{card_id}/summary", response_model=None)
+def make_summary(card_id: int, db: Db) -> dict | JSONResponse:
+    """Return the stored capsule, or generate it once (others wait for the same one).
+
+    status: published | generating (ask again shortly) | failed | quota | unavailable.
+    """
+    _summarizable(db, card_id)
+    settings = get_settings()
+    no_store = {"Cache-Control": "no-store"}
+    try:
+        provider = summaries.make_provider(settings)
+        result = summaries.request_summary(db, card_id, settings, provider)
+    except summaries.QuotaReached:
+        return JSONResponse({"status": "quota", "capsule": None}, 503, headers=no_store)
+    except summaries.SummaryError:
+        return JSONResponse({"status": "unavailable", "capsule": None}, 503, headers=no_store)
+    return JSONResponse(result, headers=no_store)

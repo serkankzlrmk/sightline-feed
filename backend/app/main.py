@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
+from app import summaries
 from app.api import router
 from app.config import get_settings
 from app.db import connect, migrate
@@ -18,6 +19,8 @@ async def lifespan(_app: FastAPI):
     conn = connect(settings.db_path)
     try:
         migrate(conn)
+        if settings.llm_provider != "fake":
+            summaries.drop_fake(conn)  # dev-only summaries must never reach readers
     finally:
         conn.close()
     yield

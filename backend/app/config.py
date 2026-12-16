@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,6 +25,18 @@ class Settings(BaseSettings):
     # created once in voter_secret_path (keep that file out of backups you share).
     voter_secret: str = ""
     voter_secret_path: Path = REPO_ROOT / "data" / "voter-secret"
+
+    # AI summaries. "fake" makes deterministic local summaries (no network, no cost).
+    llm_provider: Literal["fake", "gemini"] = "fake"
+    llm_api_key: str = ""
+    llm_model: str = "gemini-3.8-flash"
+    llm_timeout_seconds: float = 30
+    # Caps: new generation stops when reached; stored summaries stay visible.
+    llm_monthly_limit: int = 3000
+    llm_hourly_limit: int = 120
+    # Optional, for the cost column of the budget ledger (USD per million tokens).
+    llm_price_in_per_m: float = 0
+    llm_price_out_per_m: float = 0
 
     @field_validator("db_path", "source_db_path", "voter_secret_path")
     @classmethod

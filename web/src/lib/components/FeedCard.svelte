@@ -1,13 +1,16 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
+	import SummaryCapsule from '#lib/components/SummaryCapsule.svelte';
 	import { deviceId, isLiked, rememberLike } from '#lib/device.ts';
 	import {
 		compactCount,
 		depthStyle,
 		publishedLabel,
 		splitCountries,
-		type Card
+		type Capsule,
+		type Card,
+		type SummaryResult
 	} from '#lib/feed.ts';
 
 	let { card, index = 0, hint = false }: { card: Card; index?: number; hint?: boolean } = $props();
@@ -18,6 +21,10 @@
 	let likeCount = $derived(card.like_count);
 	let busy = $state(false);
 	let notice = $state('');
+	// A stored capsule arrives with the card; otherwise the reader can ask for one.
+	let capsule = $derived<Capsule | null>(card.summary);
+	let summaryState = $state<'idle' | 'loading' | 'failed' | 'quota'>('idle');
+	let showQuote = $state(false);
 
 	onMount(() => {
 		liked = isLiked(card.id);
@@ -74,6 +81,34 @@
 		}
 	}
 
+	const POLL_MS = 1500;
+	const MAX_POLLS = 20;
+
+	async function summarize() {
+		if (summaryState === 'loading') return;
+		summaryState = 'loading';
+		try {
+			for (let i = 0; i < MAX_POLLS; i++) {
+				const res = await fetch(`/api/summary/${card.id}`, { method: 'POST' });
+				const body = (await res.json()) as SummaryResult;
+				if (body.status === 'published' && body.capsule) {
+					capsule = body.capsule;
+					showQuote = false;
+					summaryState = 'idle';
+					return;
+				}
+				if (body.status !== 'generating') {
+					summaryState = body.status === 'quota' ? 'quota' : 'failed';
+					return;
+				}
+				await new Promise((r) => setTimeout(r, POLL_MS)); // someone else is generating it
+			}
+			summaryState = 'failed';
+		} catch {
+			summaryState = 'failed';
+		}
+	}
+
 	function say(text: string) {
 		notice = text;
 		setTimeout(() => (notice = ''), 2500);
@@ -112,10 +147,37 @@
 			<p class="byline">{byline}</p>
 		{/if}
 
-		{#if card.quote}
+		{#if capsule && !showQuote}
+			<SummaryCapsule {capsule} />
+		{:else if card.quote}
 			<blockquote class="quote" lang={card.language ?? undefined}>
 				<p>{card.quote}</p>
 			</blockquote>
+		{/if}
+
+		{#if capsule}
+			<button type="button" class="text-button" onclick={() => (showQuote = !showQuote)}>
+				{showQuote ? 'Show the AI summary' : 'Show the report text'}
+			</button>
+		{:else if card.summary_available}
+			<div class="ask" aria-live="polite">
+				{#if summaryState === 'failed'}
+					<p class="byline">Summary unavailable right now.</p>
+					<button type="button" class="text-button" onclick={summarize}>Try again</button>
+				{:else if summaryState === 'quota'}
+					<p class="byline">AI summaries are paused for this month. The source is one tap away.</p>
+				{:else}
+					<button
+						type="button"
+						class="summarize"
+						disabled={summaryState === 'loading'}
+						onclick={summarize}
+					>
+						<span aria-hidden="true">✦</span>
+						{summaryState === 'loading' ? 'Getting the key facts…' : 'Key facts (AI)'}
+					</button>
+				{/if}
+			</div>
 		{/if}
 	</div>
 
@@ -288,6 +350,41 @@
 		line-clamp: 7;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
+	}
+	.summarize {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+		min-height: var(--tap);
+		padding: 0 var(--space-4);
+		border: 1.5px solid var(--kicker);
+		border-radius: 999px;
+		background: none;
+		color: var(--ink);
+		font-weight: 700;
+		cursor: pointer;
+	}
+	.summarize:disabled {
+		cursor: progress;
+		opacity: 0.75;
+	}
+	.ask {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2);
+	}
+	.text-button {
+		align-self: flex-start;
+		min-height: var(--tap);
+		padding: 0;
+		border: none;
+		background: none;
+		color: var(--ink-2);
+		font-size: 0.875rem;
+		text-decoration: underline;
+		text-underline-offset: 3px;
+		cursor: pointer;
 	}
 	.bar {
 		display: flex;
