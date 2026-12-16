@@ -4,13 +4,14 @@ import re
 import sqlite3
 from collections.abc import Iterator
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field
 
-from app import feed, summaries, voters
+from app import feed, summaries, verdicts, voters
 from app.config import get_settings
 from app.db import connect
 
@@ -180,6 +181,36 @@ def count_share(card_id: int, db: Db) -> Response:
     _existing_card(db, card_id)
     feed.count_metric(db, card_id, "share")
     return Response(status_code=204)
+
+
+@router.post("/feed/v1/items/{card_id}/opened", status_code=204)
+def source_opened(
+    card_id: int, db: Db, x_device_id: Annotated[str | None, Header()] = None
+) -> Response:
+    """The reader opened the official report: this unlocks feedback on its key facts."""
+    _existing_card(db, card_id)
+    verdicts.record_open(db, card_id, _voter(x_device_id))
+    return Response(status_code=204)
+
+
+class VerdictIn(BaseModel):
+    verdict: Literal["correct", "wrong"]
+    note: str | None = Field(default=None, max_length=1000)
+
+
+@router.put("/feed/v1/items/{card_id}/verdict")
+def verdict(
+    card_id: int,
+    body: VerdictIn,
+    db: Db,
+    x_device_id: Annotated[str | None, Header()] = None,
+) -> dict:
+    _existing_card(db, card_id)
+    try:
+        return verdicts.cast(db, card_id, _voter(x_device_id), body.verdict, body.note)
+    except verdicts.VerdictError as exc:
+        status = 404 if str(exc) == "no_summary" else 409
+        raise HTTPException(status, str(exc)) from None
 
 
 def _summarizable(db: sqlite3.Connection, card_id: int) -> None:

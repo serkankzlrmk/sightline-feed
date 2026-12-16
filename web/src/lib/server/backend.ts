@@ -42,9 +42,15 @@ export function forward(
 	fetchFn: typeof fetch,
 	method: 'PUT' | 'DELETE' | 'POST',
 	path: string,
-	deviceId?: string | null
+	deviceId?: string | null,
+	body?: unknown
 ) {
 	const headers: Record<string, string> = {};
 	if (deviceId) headers['x-device-id'] = deviceId;
-	return fetchFn(`${FEED_API_URL}${path}`, { method, headers });
+	if (body !== undefined) headers['content-type'] = 'application/json';
+	return fetchFn(`${FEED_API_URL}${path}`, {
+		method,
+		headers,
+		body: body === undefined ? undefined : JSON.stringify(body)
+	});
 }

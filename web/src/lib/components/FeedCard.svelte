@@ -2,7 +2,15 @@
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import SummaryCapsule from '#lib/components/SummaryCapsule.svelte';
-	import { deviceId, isLiked, rememberLike } from '#lib/device.ts';
+	import {
+		deviceId,
+		hasRated,
+		isLiked,
+		openedAt,
+		rememberLike,
+		rememberOpen,
+		rememberRating
+	} from '#lib/device.ts';
 	import {
 		compactCount,
 		depthStyle,
@@ -26,9 +34,56 @@
 	let capsule = $derived<Capsule | null>(card.summary);
 	let summaryState = $state<'idle' | 'loading' | 'failed' | 'quota'>('idle');
 	let showFacts = $state(false);
+	// Feedback on key facts is asked only after the reader opened the report and spent
+	// a while there (the server enforces the same rule; this just avoids asking early).
+	const MIN_READ_MS = 20_000;
+	let feedback = $state<'hidden' | 'ask' | 'wrong' | 'sending' | 'thanks' | 'error'>('hidden');
+	let note = $state('');
+
+	// Bring the question into view inside the card when it appears.
+	function reveal(node: HTMLElement) {
+		requestAnimationFrame(() => node.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+	}
+
+	function maybeAskFeedback() {
+		if (feedback !== 'hidden' || !capsule || !showFacts || hasRated(card.id)) return;
+		const opened = openedAt(card.id);
+		if (opened && Date.now() - opened >= MIN_READ_MS) feedback = 'ask';
+	}
+
+	function sourceOpened() {
+		rememberOpen(card.id);
+		fetch(`/api/opened/${card.id}`, {
+			method: 'POST',
+			headers: { 'x-device-id': deviceId() },
+			keepalive: true
+		}).catch(() => {});
+	}
+
+	async function sendVerdict(verdict: 'correct' | 'wrong') {
+		feedback = 'sending';
+		try {
+			const res = await fetch(`/api/verdict/${card.id}`, {
+				method: 'PUT',
+				headers: { 'content-type': 'application/json', 'x-device-id': deviceId() },
+				body: JSON.stringify({ verdict, note: note.trim() || undefined })
+			});
+			// 404: the key facts were already pulled for review, which is what the reader wanted.
+			if (!res.ok && res.status !== 404) throw new Error(String(res.status));
+			rememberRating(card.id);
+			feedback = 'thanks';
+		} catch {
+			feedback = 'error';
+		}
+	}
 
 	onMount(() => {
 		liked = isLiked(card.id);
+		const onReturn = () => {
+			if (document.visibilityState === 'visible') maybeAskFeedback();
+		};
+		document.addEventListener('visibilitychange', onReturn);
+		return () => document.removeEventListener('visibilitychange', onReturn);
 	});
 
 	const split = $derived(splitCountries(card.countries, 1));
@@ -92,6 +147,7 @@
 		}
 		if (capsule) {
 			showFacts = true;
+			maybeAskFeedback();
 			return;
 		}
 		await summarize();
@@ -108,6 +164,7 @@
 					capsule = body.capsule;
 					showFacts = true;
 					summaryState = 'idle';
+					maybeAskFeedback();
 					return;
 				}
 				if (body.status !== 'generating') {
@@ -129,7 +186,7 @@
 </script>
 
 <article class="story" class:deep={look.deep} style={look.vars} aria-labelledby={titleId}>
-	<div class="content">
+	<div class="content" class:busy={showFacts && feedback !== 'hidden'}>
 		<p class="kicker">
 			{#each showAllCountries ? card.countries : split.visible as country, i (country.name)}
 				{#if i > 0}<span aria-hidden="true">, </span>{/if}<span>{country.name}</span>
@@ -161,14 +218,54 @@
 		{/if}
 
 		{#if showFacts && capsule}
-			<SummaryCapsule {capsule} />
+			<SummaryCapsule {capsule} compact={['ask', 'wrong', 'sending'].includes(feedback)} />
+			{#if feedback !== 'hidden'}
+				<div class="feedback" aria-live="polite">
+					{#if feedback === 'ask' || feedback === 'sending'}
+						<p>You read the report. Do the key facts match it?</p>
+						<div class="choices" {@attach reveal}>
+							<button
+								type="button"
+								disabled={feedback === 'sending'}
+								onclick={() => sendVerdict('correct')}
+							>
+								Yes, they match
+							</button>
+							<button
+								type="button"
+								disabled={feedback === 'sending'}
+								onclick={() => (feedback = 'wrong')}
+							>
+								Something's wrong
+							</button>
+						</div>
+					{:else if feedback === 'wrong'}
+						<label for="note-{card.id}">What's wrong? (optional)</label>
+						<textarea
+							id="note-{card.id}"
+							bind:value={note}
+							maxlength="280"
+							rows="2"
+							placeholder="e.g. the figure is from last year"></textarea>
+						<div class="choices" {@attach reveal}>
+							<button type="button" onclick={() => sendVerdict('wrong')}>Send</button>
+							<button type="button" class="plain" onclick={() => (feedback = 'ask')}>Back</button>
+						</div>
+					{:else if feedback === 'thanks'}
+						<p {@attach reveal}>Thanks. Key facts that readers flag are pulled and checked.</p>
+					{:else}
+						<p {@attach reveal}>Couldn't send that. Try again later.</p>
+					{/if}
+				</div>
+			{/if}
 		{:else if card.quote}
 			<blockquote class="quote" lang={card.language ?? undefined}>
 				<p>{card.quote}</p>
 			</blockquote>
 		{/if}
 
-		{#if card.summary_available}
+		<!-- While feedback is open it is the next step; the toggle comes back after. -->
+		{#if card.summary_available && !(showFacts && ['ask', 'wrong', 'sending'].includes(feedback))}
 			<div class="ask" aria-live="polite">
 				{#if summaryState === 'failed'}
 					<p class="byline">Key facts unavailable right now.</p>
@@ -197,7 +294,14 @@
 
 	<div class="bar">
 		{#if card.source_url}
-			<a class="source" href={sourceHref} data-sveltekit-reload rel="noopener" target="_blank">
+			<a
+				class="source"
+				href={sourceHref}
+				data-sveltekit-reload
+				rel="noopener"
+				target="_blank"
+				onclick={sourceOpened}
+			>
 				Read source <span aria-hidden="true">↗</span>
 				<span class="visually-hidden">(opens in a new tab)</span>
 			</a>
@@ -298,9 +402,16 @@
 		flex: 1;
 		display: flex;
 		flex-direction: column;
-		justify-content: center;
+		/* safe: if a long capsule does not fit, start at the top and scroll inside */
+		justify-content: safe center;
 		gap: var(--space-4);
 		min-height: 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		scrollbar-width: none;
+	}
+	.content.busy {
+		gap: var(--space-3);
 	}
 	.kicker {
 		margin: 0;
@@ -399,6 +510,51 @@
 		text-decoration: underline;
 		text-underline-offset: 3px;
 		cursor: pointer;
+	}
+	.feedback {
+		display: grid;
+		gap: var(--space-2);
+		padding: var(--space-2) var(--space-3) var(--space-3);
+		border-radius: 12px;
+		background: color-mix(in srgb, var(--ink) 7%, transparent);
+	}
+	.feedback p,
+	.feedback label {
+		margin: 0;
+		font-size: 0.875rem;
+		font-weight: 700;
+	}
+	.feedback textarea {
+		width: 100%;
+		padding: var(--space-2);
+		border: 1px solid color-mix(in srgb, var(--ink) 30%, transparent);
+		border-radius: 8px;
+		background: transparent;
+		color: var(--ink);
+		font: inherit;
+		font-size: 1rem;
+		resize: none;
+	}
+	.choices {
+		display: flex;
+		flex-wrap: nowrap;
+		gap: var(--space-2);
+	}
+	.choices button {
+		min-height: 40px;
+		padding: 0 var(--space-3);
+		white-space: nowrap;
+		border: 1.5px solid var(--ink);
+		border-radius: 999px;
+		background: none;
+		color: var(--ink);
+		font-size: 0.875rem;
+		font-weight: 700;
+		cursor: pointer;
+	}
+	.choices button.plain {
+		border-color: transparent;
+		text-decoration: underline;
 	}
 	.bar {
 		display: flex;

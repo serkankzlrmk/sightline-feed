@@ -1,10 +1,11 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import type { Capsule } from '#lib/feed.ts';
 
-	let { capsule }: { capsule: Capsule } = $props();
+	let { capsule, compact = false }: { capsule: Capsule; compact?: boolean } = $props();
 </script>
 
-<section class="capsule" aria-label="Key facts, AI summary">
+<section class="capsule" class:compact aria-label="Key facts, AI summary">
 	<dl>
 		{#each capsule.lines as line (line.label)}
 			<div class="row">
@@ -14,7 +15,9 @@
 		{/each}
 	</dl>
 	<p class="label">
-		<span aria-hidden="true">✦</span> AI summary of the report. Check the source for details.
+		<span aria-hidden="true">✦</span> Picked by AI and can be wrong.
+		<strong>Check them in the report before you use them.</strong>
+		<a href={resolve('/terms')}>How this works</a>
 	</p>
 </section>
 
@@ -51,9 +54,27 @@
 		-webkit-box-orient: vertical;
 		overflow: hidden;
 	}
+	.compact dd {
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		font-size: 1rem;
+	}
+	.compact,
+	.compact dl {
+		gap: var(--space-2);
+	}
 	.label {
 		margin: 0;
 		font-size: 0.75rem;
+		line-height: 1.45;
 		color: var(--ink-2);
+	}
+	.label strong {
+		color: var(--ink);
+		font-weight: 800;
+	}
+	.label a {
+		color: inherit;
+		text-underline-offset: 2px;
 	}
 </style>
