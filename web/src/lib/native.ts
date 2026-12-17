@@ -21,3 +21,27 @@ export async function syncStatusBar(deep: boolean) {
 		// Ignore on unsupported devices.
 	}
 }
+
+// Share sheet: the native one in the app (the Android WebView has no navigator.share),
+// the browser's where it exists. Returns false when neither is available.
+export async function shareLink(title: string, url: string): Promise<boolean> {
+	if (Capacitor.isNativePlatform()) {
+		const { Share } = await import('@capacitor/share');
+		await Share.share({ title, url });
+		return true;
+	}
+	if (navigator.share) {
+		await navigator.share({ title, url });
+		return true;
+	}
+	return false;
+}
+
+export async function copyText(text: string): Promise<void> {
+	if (Capacitor.isNativePlatform()) {
+		const { Clipboard } = await import('@capacitor/clipboard');
+		await Clipboard.write({ string: text });
+		return;
+	}
+	await navigator.clipboard.writeText(text);
+}

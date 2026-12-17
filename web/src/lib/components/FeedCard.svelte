@@ -20,7 +20,7 @@
 		type Card,
 		type SummaryResult
 	} from '#lib/feed.ts';
-	import { hapticTap } from '#lib/native.ts';
+	import { copyText, hapticTap, shareLink } from '#lib/native.ts';
 
 	let { card, index = 0, hint = false }: { card: Card; index?: number; hint?: boolean } = $props();
 
@@ -131,10 +131,8 @@
 	async function share() {
 		const url = new URL(resolve('/c/[id]', { id: String(card.id) }), location.origin).href;
 		try {
-			if (navigator.share) {
-				await navigator.share({ title: card.title, url });
-			} else {
-				await navigator.clipboard.writeText(url);
+			if (!(await shareLink(card.title, url))) {
+				await copyText(url);
 				say('Link copied');
 			}
 			void fetch(`/api/share/${card.id}`, { method: 'POST' });

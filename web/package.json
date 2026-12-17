@@ -47,8 +47,10 @@
 		"vitest": "^5.1.0"
 	},
 	"dependencies": {
+		"@capacitor/clipboard": "^8.0.1",
 		"@capacitor/core": "^8.7.1",
 		"@capacitor/haptics": "^8.0.2",
+		"@capacitor/share": "^8.0.3",
 		"@capacitor/splash-screen": "^8.0.2",
 		"@capacitor/status-bar": "^8.0.4",
 		"@fontsource-variable/schibsted-grotesk": "^5.3.1"

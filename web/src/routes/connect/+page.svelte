@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { copyText } from '#lib/native.ts';
 	import {
 		SIGHTLINE_APP_URL,
 		SIGHTLINE_CLAUDE_URL,
@@ -32,7 +33,7 @@
 	let copied = $state('');
 	async function copy(text: string, label: string) {
 		try {
-			await navigator.clipboard.writeText(text);
+			await copyText(text);
 			copied = label;
 			setTimeout(() => (copied = ''), 2000);
 		} catch {
