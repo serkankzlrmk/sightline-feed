@@ -22,19 +22,19 @@
 	}
 	dl {
 		display: grid;
-		gap: 0.625rem;
+		gap: 0.875rem;
 		margin: 0;
 	}
 	.row {
 		display: grid;
-		grid-template-columns: minmax(4.5rem, 6rem) 1fr;
+		grid-template-columns: minmax(4.75rem, 6.25rem) 1fr;
 		gap: var(--space-3);
 		align-items: baseline;
 	}
 	dt {
 		position: relative;
 		padding-left: 0.75rem;
-		font-size: 0.8125rem;
+		font-size: 0.875rem;
 		font-weight: 500;
 		line-height: 1.45;
 		color: var(--color-secondary);
@@ -51,19 +51,19 @@
 	}
 	dd {
 		margin: 0;
-		font-size: 0.9375rem;
-		line-height: 1.4;
+		font-size: 1.0625rem;
+		line-height: 1.45;
 		color: var(--color-text);
 		display: -webkit-box;
-		-webkit-line-clamp: 3;
-		line-clamp: 3;
+		-webkit-line-clamp: 4;
+		line-clamp: 4;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
 	}
 	.compact dd {
 		-webkit-line-clamp: 2;
 		line-clamp: 2;
-		font-size: 0.9375rem;
+		font-size: 1rem;
 	}
 	.compact,
 	.compact dl {
