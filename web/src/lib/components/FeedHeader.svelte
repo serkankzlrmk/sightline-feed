@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { SIGHTLINE_APP_URL } from '#lib/brand.ts';
 
 	let {
@@ -61,7 +62,13 @@
 				</button>
 			{/if}
 
-			<a class="filters" href={resolve('/saved')} aria-label="Saved reports">
+			<a
+				class="filters"
+				class:current={page.url.pathname === '/saved'}
+				href={resolve('/saved')}
+				aria-label="Saved reports"
+				aria-current={page.url.pathname === '/saved' ? 'page' : undefined}
+			>
 				<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
 					<path
 						d="M7 4.5h10a1 1 0 0 1 1 1v14l-6-3.8-6 3.8v-14a1 1 0 0 1 1-1Z"
@@ -203,6 +210,12 @@
 	.filters:hover {
 		color: var(--color-text);
 		background: color-mix(in srgb, var(--color-text) 6%, transparent);
+	}
+	.filters.current {
+		color: var(--color-ember);
+	}
+	.filters.current path {
+		fill: currentColor;
 	}
 	.badge {
 		position: absolute;
