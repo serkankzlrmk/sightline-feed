@@ -1,5 +1,6 @@
 """Public feed endpoints."""
 
+import hmac
 import re
 import sqlite3
 from collections.abc import Iterator
@@ -11,7 +12,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from app import feed, limits, summaries, verdicts, voters
+from app import admin, feed, limits, summaries, verdicts, voters
 from app.config import get_settings
 from app.db import connect
 
@@ -302,3 +303,85 @@ def make_summary(
     except summaries.SummaryError:
         return JSONResponse({"status": "unavailable", "capsule": None}, 503, headers=no_store)
     return JSONResponse(result, headers=no_store)
+
+
+# ---- Admin --------------------------------------------------------------------------------
+# Not linked from the app. A long token in the Authorization header; failed tries are limited.
+
+MIN_ADMIN_TOKEN = 32
+
+
+def require_admin(request: Request, authorization: Annotated[str | None, Header()] = None) -> None:
+    token = get_settings().admin_token
+    if len(token) < MIN_ADMIN_TOKEN:
+        raise HTTPException(404, "not found")  # panel switched off
+    if limits.over("admin", request):
+        raise HTTPException(429, "too many requests", headers={"Retry-After": "3600"})
+    given = (authorization or "").removeprefix("Bearer ").strip()
+    if not hmac.compare_digest(given.encode(), token.encode()):
+        limits.check("admin", request)
+        raise HTTPException(401, "wrong token")
+
+
+Admin = Annotated[None, Depends(require_admin)]
+
+
+@router.get("/admin/v1/me")
+def admin_me(_: Admin) -> dict:
+    return {"ok": True}
+
+
+@router.get("/admin/v1/flagged")
+def admin_flagged(_: Admin, db: Db) -> dict:
+    return {"items": admin.flagged(db)}
+
+
+@router.post("/admin/v1/flagged/{card_id}/{action}", status_code=204)
+def admin_flagged_action(
+    card_id: int, action: Literal["restore", "regenerate", "remove"], _: Admin, db: Db
+) -> Response:
+    done = {"restore": admin.restore, "regenerate": admin.regenerate, "remove": admin.remove}[
+        action
+    ](db, card_id)
+    if not done:
+        raise HTTPException(404, "nothing to change")
+    return Response(status_code=204)
+
+
+class NotificationIn(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+    body: str = Field(min_length=1, max_length=240)
+    audience: Literal["all", "country"] = "all"
+    country: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+
+
+@router.get("/admin/v1/notifications")
+def admin_notifications(_: Admin, db: Db) -> dict:
+    return {"items": admin.list_notifications(db)}
+
+
+@router.post("/admin/v1/notifications", status_code=201)
+def admin_send(payload: NotificationIn, _: Admin, db: Db) -> dict:
+    title, body = payload.title.strip(), payload.body.strip()
+    if not title or not body:
+        raise HTTPException(422, "title and text are required")
+    if (payload.audience == "country") != (payload.country is not None):
+        raise HTTPException(422, "a country goes with the country audience only")
+    return admin.create_notification(
+        db,
+        kind="manual",
+        title=title,
+        body=body,
+        audience=payload.audience,
+        country=payload.country,
+    )
+
+
+@router.get("/admin/v1/switches")
+def admin_switches(_: Admin, db: Db) -> dict:
+    return admin.get_switches(db)
+
+
+@router.put("/admin/v1/switches")
+def admin_set_switches(values: dict[str, bool], _: Admin, db: Db) -> dict:
+    return admin.set_switches(db, values)

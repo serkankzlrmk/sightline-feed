@@ -42,6 +42,13 @@ class Settings(BaseSettings):
     llm_price_in_per_m: float = 0
     llm_price_out_per_m: float = 0
 
+    # Admin panel: a long random token (at least 32 characters); empty turns the panel off.
+    admin_token: str = ""
+
+    # Who may pass on the reader's address (x-feed-client-ip): our own web server.
+    # In Docker the web server is another container, so add the Docker network range.
+    trusted_proxies: list[str] = ["127.0.0.0/8", "::1/128"]
+
     @field_validator("db_path", "source_db_path", "voter_secret_path")
     @classmethod
     def _relative_to_repo_root(cls, value: Path) -> Path:

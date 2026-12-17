@@ -18,6 +18,7 @@ RULES: dict[str, tuple[int, int]] = {
     "verdict": (30, 3600),
     "summary": (20, 3600),  # new generations only; stored capsules are free
     "feedback": (5, 3600),
+    "admin": (2, 3600),  # failed admin logins only: 10 per IP per hour
 }
 IP_FACTOR = 5
 MAX_KEYS = 50_000
@@ -31,16 +32,36 @@ def reset() -> None:
         _hits.clear()
 
 
+def _trusted(host: str) -> bool:
+    if host == "testclient":
+        return True
+    from app.config import get_settings  # late: tests change settings per test
+
+    try:
+        address = ipaddress.ip_address(host)
+        return any(
+            address in ipaddress.ip_network(net, strict=False)
+            for net in get_settings().trusted_proxies
+        )
+    except ValueError:
+        return False
+
+
 def client_ip(request: Request) -> str:
-    """The caller's address. Our own web server (on this host) passes the reader's address
-    in x-feed-client-ip; anyone else's header is ignored."""
+    """The caller's address. Our own web server passes the reader's address in
+    x-feed-client-ip; the header is ignored from anyone not in trusted_proxies."""
     host = request.client.host if request.client else ""
     forwarded = request.headers.get("x-feed-client-ip", "")
-    try:
-        local = ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        local = host == "testclient"
-    return forwarded.strip()[:64] if local and forwarded else host
+    return forwarded.strip()[:64] if forwarded and _trusted(host) else host
+
+
+def over(bucket: str, request: Request) -> bool:
+    """True when the caller's IP is already at the bucket's limit (records nothing)."""
+    limit, window = RULES[bucket]
+    now = time.monotonic()
+    with _lock:
+        hits = _hits.get((bucket, "ip:" + client_ip(request)), deque())
+        return sum(1 for t in hits if t > now - window) >= limit * IP_FACTOR
 
 
 def _take(key: tuple[str, str], limit: int, window: int, now: float) -> float:

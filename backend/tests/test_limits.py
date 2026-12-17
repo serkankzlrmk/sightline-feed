@@ -53,6 +53,20 @@ def test_a_forwarded_address_is_trusted_only_from_our_own_server():
     assert limits.client_ip(Req("::1", "203.0.113.7")) == "203.0.113.7"
     assert limits.client_ip(Req("198.51.100.2", "203.0.113.7")) == "198.51.100.2"
     assert limits.client_ip(Req("198.51.100.2", None)) == "198.51.100.2"
+    # the web server in another container is trusted once its network is listed
+    assert limits.client_ip(Req("172.19.0.7", "203.0.113.7")) == "172.19.0.7"
+
+
+def test_a_docker_network_can_be_trusted(monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "trusted_proxies", ["172.16.0.0/12"])
+
+    class Req:
+        client = type("C", (), {"host": "172.19.0.7"})()
+        headers = {"x-feed-client-ip": "203.0.113.7"}
+
+    assert limits.client_ip(Req()) == "203.0.113.7"
 
 
 def test_general_feedback_is_stored_without_who_sent_it(client):  # noqa: F811
