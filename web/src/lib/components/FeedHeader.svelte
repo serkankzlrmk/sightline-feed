@@ -61,6 +61,18 @@
 				</button>
 			{/if}
 
+			<a class="filters" href={resolve('/saved')} aria-label="Saved reports">
+				<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+					<path
+						d="M7 4.5h10a1 1 0 0 1 1 1v14l-6-3.8-6 3.8v-14a1 1 0 0 1 1-1Z"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.75"
+						stroke-linejoin="round"
+					/>
+				</svg>
+			</a>
+
 			<a class="nav-link" href={resolve('/connect')}>Connect</a>
 			<span class="nav-sep" aria-hidden="true"></span>
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- external link -->

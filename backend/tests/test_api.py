@@ -172,3 +172,18 @@ def test_themes_follow_chosen_countries(client):
     assert themes("?country=YEM") == {"Health": 1}
     assert themes("?country=FRA") == {}
     assert client.get("/feed/v1/filters?country=xx1").status_code == 422
+
+
+def test_items_by_ids_keep_order_and_skip_missing(client):
+    all_ids = ids(client.get("/feed/v1").json())
+    wanted = [all_ids[2], 99999, all_ids[0], all_ids[2]]
+    body = client.get("/feed/v1/items", params={"ids": ",".join(map(str, wanted))}).json()
+    assert ids(body) == [all_ids[2], all_ids[0]]
+    assert body["cards"][0]["countries"]
+
+
+def test_items_by_ids_rejects_bad_input(client):
+    assert client.get("/feed/v1/items", params={"ids": "1,x"}).status_code == 422
+    too_many = ",".join(str(i) for i in range(1, 202))
+    assert client.get("/feed/v1/items", params={"ids": too_many}).status_code == 422
+    assert client.get("/feed/v1/items", params={"ids": ""}).json() == {"cards": []}

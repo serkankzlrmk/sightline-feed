@@ -101,6 +101,17 @@ def get_card(conn: sqlite3.Connection, card_id: int) -> dict | None:
     return to_public(_with_countries(conn, [dict(row)])[0])
 
 
+def get_cards(conn: sqlite3.Connection, card_ids: list[int]) -> list[dict]:
+    """Cards in the order asked for; ids that no longer exist are skipped."""
+    if not card_ids:
+        return []
+    marks = ",".join("?" * len(card_ids))
+    rows = conn.execute(f"SELECT {CARD_COLUMNS} FROM cards c WHERE c.id IN ({marks})", card_ids)
+    found = {row["id"]: dict(row) for row in rows}
+    ordered = [found[i] for i in card_ids if i in found]
+    return [to_public(card) for card in _with_countries(conn, ordered)]
+
+
 def get_source_url(conn: sqlite3.Connection, card_id: int) -> str | None:
     row = conn.execute("SELECT url FROM cards WHERE id = ?", [card_id]).fetchone()
     return row["url"] if row else None

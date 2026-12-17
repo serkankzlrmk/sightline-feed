@@ -6,10 +6,12 @@
 		deviceId,
 		hasRated,
 		isLiked,
+		isSaved,
 		openedAt,
 		rememberLike,
 		rememberOpen,
-		rememberRating
+		rememberRating,
+		rememberSaved
 	} from '#lib/device.ts';
 	import {
 		compactCount,
@@ -26,6 +28,7 @@
 
 	let showAllCountries = $state(false);
 	let liked = $state(false);
+	let saved = $state(false);
 	// Starts from the server count; local changes override it until the card changes.
 	let likeCount = $derived(card.like_count);
 	let busy = $state(false);
@@ -80,6 +83,7 @@
 
 	onMount(() => {
 		liked = isLiked(card.id);
+		saved = isSaved(card.id);
 		const onReturn = () => {
 			if (document.visibilityState === 'visible') maybeAskFeedback();
 		};
@@ -126,6 +130,13 @@
 		} finally {
 			busy = false;
 		}
+	}
+
+	function toggleSave() {
+		saved = !saved;
+		rememberSaved(card.id, saved);
+		void hapticTap();
+		say(saved ? 'Saved to your reading list' : 'Removed from your reading list');
 	}
 
 	async function share() {
@@ -442,6 +453,25 @@
 					<span class="visually-hidden">Like, {likeCount} likes</span>
 				</button>
 
+				<button
+					type="button"
+					class="rail-btn"
+					class:on={saved}
+					aria-pressed={saved}
+					onclick={toggleSave}
+				>
+					<svg viewBox="0 0 24 24" width="31" height="31" aria-hidden="true">
+						<path
+							d="M7 4.5h10a1 1 0 0 1 1 1v14l-6-3.8-6 3.8v-14a1 1 0 0 1 1-1Z"
+							stroke="currentColor"
+							stroke-width="1.7"
+							stroke-linejoin="round"
+						/>
+					</svg>
+					<span class="rail-label" aria-hidden="true">{saved ? 'Saved' : 'Save'}</span>
+					<span class="visually-hidden">Save to reading list</span>
+				</button>
+
 				<button type="button" class="rail-btn" onclick={share}>
 					<img class="rail-3d" src="/brand/icons/send.webp" alt="" width="34" height="34" />
 					<span class="rail-label" aria-hidden="true">Share</span>
@@ -499,7 +529,7 @@
 		/* The page backdrop shows through; see .backdrop in the feed page. */
 		color: var(--color-text);
 		overflow: hidden;
-		--rail-room: 14.5rem;
+		--rail-room: 18.5rem;
 	}
 	.story.deep {
 		--color-bg: #0e1014;

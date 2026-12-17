@@ -43,6 +43,29 @@ export function rememberLike(cardId: number, liked: boolean): void {
 	localStorage.setItem(LIKED_KEY, JSON.stringify(ids.slice(-MAX_LIKED)));
 }
 
+// Reading list: card ids saved on this device, newest first. No account, nothing on the server.
+const SAVED_KEY = 'feed:saved';
+export const MAX_SAVED = 200;
+
+export function savedIds(): number[] {
+	try {
+		const ids: unknown = JSON.parse(localStorage.getItem(SAVED_KEY) ?? '[]');
+		return Array.isArray(ids) ? ids.filter((x): x is number => Number.isInteger(x)) : [];
+	} catch {
+		return [];
+	}
+}
+
+export function isSaved(cardId: number): boolean {
+	return savedIds().includes(cardId);
+}
+
+export function rememberSaved(cardId: number, saved: boolean): void {
+	const ids = savedIds().filter((id) => id !== cardId);
+	if (saved) ids.unshift(cardId);
+	localStorage.setItem(SAVED_KEY, JSON.stringify(ids.slice(0, MAX_SAVED)));
+}
+
 // When this device opened a card's report, and which key facts it already rated.
 const OPENED_KEY = 'feed:opened';
 const RATED_KEY = 'feed:rated';

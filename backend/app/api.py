@@ -131,6 +131,22 @@ def get_country_feed(
     )
 
 
+MAX_ITEMS = 200
+
+
+@router.get("/feed/v1/items")
+def get_items(db: Db, response: Response, ids: Annotated[str, Query(max_length=2600)]) -> dict:
+    """Several cards by id, in the order given (a device's saved list)."""
+    try:
+        wanted = list(dict.fromkeys(int(x) for x in ids.split(",") if x.strip()))
+    except ValueError:
+        raise HTTPException(422, "ids must be numbers") from None
+    if len(wanted) > MAX_ITEMS:
+        raise HTTPException(422, f"at most {MAX_ITEMS} ids")
+    response.headers["Cache-Control"] = FEED_CACHE
+    return {"cards": feed.get_cards(db, wanted)}
+
+
 @router.get("/feed/v1/items/{card_id}")
 def get_item(card_id: int, db: Db, response: Response) -> dict:
     card = feed.get_card(db, card_id)

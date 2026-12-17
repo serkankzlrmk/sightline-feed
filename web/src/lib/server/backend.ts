@@ -34,6 +34,10 @@ export async function sourceLocation(fetchFn: typeof fetch, id: number): Promise
 	return res.status === 302 ? res.headers.get('location') : null;
 }
 
+export function fetchCards(fetchFn: typeof fetch, ids: number[]) {
+	return getJson<{ cards: Card[] }>(fetchFn, `/feed/v1/items?ids=${ids.join(',')}`);
+}
+
 export function fetchCard(fetchFn: typeof fetch, id: number) {
 	return getJson<Card>(fetchFn, `/feed/v1/items/${id}`);
 }
