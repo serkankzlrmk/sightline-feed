@@ -36,7 +36,18 @@ reports `degraded`.
 ```
 backend/   FastAPI app (feed API, share pages, sync job) + pytest
 web/       SvelteKit client (web, PWA; store apps later via Capacitor)
+deploy/    Docker Compose file and settings template for a server
 ```
+
+## Running on a server
+
+CI builds two ARM64 images from the `Dockerfile` (`--target api` and `--target web`)
+and publishes them to GitHub Container Registry on every push to `main`.
+`deploy/compose.yml` runs them as `feed-api` and `feed-web` behind an existing reverse
+proxy: the API sits on a private network only the web server can reach, the source
+database is mounted read only, and logs are capped. Copy `deploy/env.example` to `.env`
+next to the compose file and fill it in. The feed sync runs as
+`docker exec feed-api python -m app.sync` (for example from cron).
 
 ## Principles
 
