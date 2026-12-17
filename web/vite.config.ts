@@ -11,7 +11,16 @@ export default defineConfig({
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
 
-			adapter: adapter()
+			adapter: adapter(),
+
+			prerender: {
+				// Brand files (logo, icons) are not in the repository: the server mounts them at
+				// run time, so a build without them must not fail on their links.
+				handleHttpError: ({ path, message }) => {
+					if (path.startsWith('/brand/')) return;
+					throw new Error(message);
+				}
+			}
 		})
 	],
 	test: {
