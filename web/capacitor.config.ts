@@ -32,6 +32,8 @@ const config: CapacitorConfig = {
 		? {
 				server: {
 					url: serverUrl,
+					// Show our own page, not the WebView's error, when the server can't be reached.
+					errorPath: 'index.html',
 					cleartext: serverUrl.startsWith('http://')
 				}
 			}
