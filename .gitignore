@@ -1,0 +1,54 @@
+# Private notes: never committed (business, infra, contacts, costs)
+internal/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*-adminsdk-*.json
+
+# Local data
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Node / web
+node_modules/
+.svelte-kit/
+build/
+dist/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# Design docs and plans stay local
+docs/
+
+# Local editor/agent config
+.claude/
+
+# Brand assets (logo) are not covered by the code license and stay out of the repo
+web/static/brand/
+web/assets/
+
+# Native icons and splash screens are generated from the logo (npm run cap:assets) and stay out too
+web/ios/App/App/Assets.xcassets/AppIcon.appiconset/*.png
+web/ios/App/App/Assets.xcassets/Splash.imageset/*.png
+web/android/app/src/main/res/mipmap-*/*.png
+web/android/app/src/main/res/drawable*/splash.png
