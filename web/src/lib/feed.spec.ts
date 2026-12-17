@@ -12,7 +12,8 @@ import {
 	splitCountries,
 	updatedAt,
 	depth,
-	depthStyle
+	depthStyle,
+	surfaceAt
 } from './feed';
 
 const NOW = new Date('2026-12-16T18:00:00Z');
@@ -109,5 +110,16 @@ describe('depth', () => {
 		expect(first).toBeGreaterThan(3);
 		expect(styles.slice(first).every((s) => s.deep)).toBe(true);
 		expect(styles[0].vars).toContain('--bg-top:');
+	});
+});
+
+describe('surfaceAt', () => {
+	it('matches the card colour at rest and mixes between cards while scrolling', () => {
+		expect(surfaceAt(3)).toContain('--t: 0.0%');
+		expect(surfaceAt(3.5)).toContain('--t: 50.0%');
+		expect(surfaceAt(-2)).toBe(surfaceAt(0));
+		const at = (p: number) => surfaceAt(p).match(/--from: ([^;]+);/)?.[1];
+		expect(at(4.9)).toBe(at(4));
+		expect(at(5)).not.toBe(at(4));
 	});
 });

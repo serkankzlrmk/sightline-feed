@@ -9,6 +9,7 @@
 		activeFilterCount,
 		filtersToParams,
 		depthStyle,
+		surfaceAt,
 		updatedAt,
 		type Card,
 		type FeedPage,
@@ -42,6 +43,9 @@
 	let timeZone = $state('UTC');
 	// Track active card so the header smoothly adapts when scrolled onto deep cards.
 	let current = $state(0);
+	// Scroll position in cards, for the background that darkens as you go.
+	let position = $state(0);
+	const backdrop = $derived(surfaceAt(position));
 	let minimalHeader = $state(false);
 
 	const cards = $derived([...(data.page?.cards ?? []), ...extra]);
@@ -128,7 +132,8 @@
 		let lastY = window.scrollY;
 		const track = () => {
 			const y = window.scrollY;
-			current = Math.round(y / window.innerHeight);
+			position = y / window.innerHeight;
+			current = Math.round(position);
 			if (y < 40) {
 				minimalHeader = false;
 			} else if (y > lastY + 12) {
@@ -219,6 +224,7 @@
 />
 
 <main class="feed" aria-label="Reports">
+	<div class="backdrop" style={backdrop} aria-hidden="true"></div>
 	{#if data.error}
 		<div class="state" role="alert">
 			<h2>The feed could not be loaded</h2>
@@ -315,6 +321,13 @@
 	.feed {
 		margin: 0;
 	}
+	/* One colour behind all cards, mixed by scroll position: no seams between cards. */
+	.backdrop {
+		position: fixed;
+		inset: 0;
+		z-index: -1;
+		background: color-mix(in oklab, var(--from), var(--to) var(--t));
+	}
 	.state,
 	.caught-up,
 	.end {
@@ -336,7 +349,6 @@
 		min-height: 32rem;
 		scroll-snap-align: start;
 		scroll-snap-stop: always;
-		background: linear-gradient(to bottom, var(--bg-top), var(--bg-bottom));
 		border-top: 1px solid var(--color-border);
 		border-bottom: 1px solid var(--color-border);
 	}
@@ -388,7 +400,6 @@
 	.end {
 		min-height: 55dvh;
 		scroll-snap-align: end;
-		background: var(--bg-top);
 	}
 	.caught-up.deep,
 	.end.deep {

@@ -179,6 +179,18 @@ export function depthStyle(index: number) {
 	};
 }
 
+/**
+ * Background for a scroll position measured in cards (1.5 = halfway from card 1 to card 2).
+ * The page paints this behind every card, so colours flow while scrolling instead of
+ * meeting at a hard edge, including the step from light to dark ink.
+ */
+export function surfaceAt(position: number) {
+	const p = Math.max(0, position);
+	const i = Math.floor(p);
+	const t = p - i;
+	return `--from: ${surfaceColor(depth(i))}; --to: ${surfaceColor(depth(i + 1))}; --t: ${(t * 100).toFixed(1)}%`;
+}
+
 /** Split countries into the ones shown on the card and the rest behind "+N". */
 export function splitCountries(countries: Country[], shown = 2) {
 	return { visible: countries.slice(0, shown), hidden: countries.slice(shown) };

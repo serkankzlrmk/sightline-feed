@@ -415,7 +415,7 @@
 						target="_blank"
 						onclick={sourceOpened}
 					>
-						<img class="rail-3d" src="/brand/icons/document.webp" alt="" width="24" height="24" />
+						<img class="rail-3d" src="/brand/icons/document.webp" alt="" width="30" height="30" />
 						<span class="rail-label" aria-hidden="true">Source</span>
 						<span class="visually-hidden">Open original source (opens in a new tab)</span>
 					</a>
@@ -428,7 +428,7 @@
 					aria-pressed={liked}
 					onclick={toggleLike}
 				>
-					<svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
+					<svg viewBox="0 0 24 24" width="29" height="29" aria-hidden="true">
 						<path
 							d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2Z"
 							stroke="currentColor"
@@ -443,7 +443,7 @@
 				</button>
 
 				<button type="button" class="rail-btn" onclick={share}>
-					<img class="rail-3d" src="/brand/icons/send.webp" alt="" width="24" height="24" />
+					<img class="rail-3d" src="/brand/icons/send.webp" alt="" width="30" height="30" />
 					<span class="rail-label" aria-hidden="true">Share</span>
 					<span class="visually-hidden">Share</span>
 				</button>
@@ -496,9 +496,10 @@
 		flex-direction: column;
 		padding: calc(var(--header-height) + env(safe-area-inset-top) + var(--space-3)) var(--space-5)
 			max(var(--space-4), env(safe-area-inset-bottom));
-		background: linear-gradient(to bottom, var(--bg-top), var(--bg-bottom));
+		/* The page backdrop shows through; see .backdrop in the feed page. */
 		color: var(--color-text);
 		overflow: hidden;
+		--rail-room: 13rem;
 	}
 	.story.deep {
 		--color-bg: #0e1014;
@@ -511,6 +512,7 @@
 		--color-border: #282c36;
 	}
 	.stage {
+		position: relative;
 		flex: 1;
 		display: flex;
 		flex-direction: column;
@@ -540,7 +542,8 @@
 		overflow-y: auto;
 		scrollbar-width: none;
 		padding-top: var(--space-1);
-		padding-bottom: var(--space-2);
+		/* Room to scroll the last lines clear of the action rail. */
+		padding-bottom: var(--rail-room);
 		touch-action: pan-y;
 		transition: transform 0.18s ease-out;
 	}
@@ -662,8 +665,8 @@
 	}
 	.rail-3d {
 		display: block;
-		width: 24px;
-		height: 24px;
+		width: 30px;
+		height: 30px;
 		object-fit: contain;
 	}
 	.byline {
@@ -772,17 +775,18 @@
 		height: 12px;
 		background: var(--color-border);
 	}
+	/* Reels-style: actions stacked on the right edge, above the disclaimer. */
 	.dock {
-		display: flex;
-		align-items: center;
-		justify-content: flex-end;
-		padding-top: var(--space-2);
+		position: absolute;
+		right: calc(-1 * var(--space-3));
+		bottom: calc(1.75rem + var(--space-3));
+		z-index: 1;
 	}
 	.rail {
 		display: flex;
-		flex-direction: row;
+		flex-direction: column;
 		align-items: center;
-		gap: var(--space-3);
+		gap: var(--space-2);
 	}
 	.rail-btn {
 		display: flex;
@@ -817,7 +821,7 @@
 		fill: currentColor;
 	}
 	.rail-label {
-		font-size: 0.72rem;
+		font-size: 0.75rem;
 		font-weight: 500;
 		line-height: 1;
 		font-variant-numeric: tabular-nums;
@@ -845,7 +849,8 @@
 	.cadence {
 		position: absolute;
 		right: 8px;
-		bottom: calc(max(var(--space-5), env(safe-area-inset-bottom)) + 34px);
+		top: 50%;
+		transform: translateY(-50%);
 		display: flex;
 		flex-direction: column;
 		align-items: center;
