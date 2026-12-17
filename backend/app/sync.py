@@ -24,7 +24,7 @@ from app.source import (
 )
 
 SOURCE = "reliefweb"
-QUOTE_MAX_CHARS = 320
+QUOTE_MAX_CHARS = 480
 
 # Publishers whose terms are non-commercial: title + link only until terms are checked.
 LINK_ONLY_PUBLISHERS = {"acled", "calp network", "the calp network"}

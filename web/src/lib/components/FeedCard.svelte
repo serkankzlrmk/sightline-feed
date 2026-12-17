@@ -275,7 +275,7 @@
 			{#if bylineParts.length}
 				<p class="byline">
 					{#each bylineParts as part, i (i)}
-						<span>{part}</span>
+						<span class:publisher={i === 0 && part === card.publisher}>{part}</span>
 					{/each}
 				</p>
 			{/if}
@@ -415,7 +415,7 @@
 						target="_blank"
 						onclick={sourceOpened}
 					>
-						<img class="rail-3d" src="/brand/icons/document.webp" alt="" width="30" height="30" />
+						<img class="rail-3d" src="/brand/icons/document.webp" alt="" width="34" height="34" />
 						<span class="rail-label" aria-hidden="true">Source</span>
 						<span class="visually-hidden">Open original source (opens in a new tab)</span>
 					</a>
@@ -428,7 +428,7 @@
 					aria-pressed={liked}
 					onclick={toggleLike}
 				>
-					<svg viewBox="0 0 24 24" width="29" height="29" aria-hidden="true">
+					<svg viewBox="0 0 24 24" width="33" height="33" aria-hidden="true">
 						<path
 							d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2Z"
 							stroke="currentColor"
@@ -443,7 +443,7 @@
 				</button>
 
 				<button type="button" class="rail-btn" onclick={share}>
-					<img class="rail-3d" src="/brand/icons/send.webp" alt="" width="30" height="30" />
+					<img class="rail-3d" src="/brand/icons/send.webp" alt="" width="34" height="34" />
 					<span class="rail-label" aria-hidden="true">Share</span>
 					<span class="visually-hidden">Share</span>
 				</button>
@@ -499,7 +499,7 @@
 		/* The page backdrop shows through; see .backdrop in the feed page. */
 		color: var(--color-text);
 		overflow: hidden;
-		--rail-room: 13rem;
+		--rail-room: 14.5rem;
 	}
 	.story.deep {
 		--color-bg: #0e1014;
@@ -617,8 +617,8 @@
 	.quote p {
 		margin: 0;
 		display: -webkit-box;
-		-webkit-line-clamp: 6;
-		line-clamp: 6;
+		-webkit-line-clamp: 12;
+		line-clamp: 12;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
 	}
@@ -665,8 +665,8 @@
 	}
 	.rail-3d {
 		display: block;
-		width: 30px;
-		height: 30px;
+		width: 34px;
+		height: 34px;
 		object-fit: contain;
 	}
 	.byline {
@@ -676,6 +676,11 @@
 		margin: 0;
 		font-size: 0.8125rem;
 		color: var(--color-muted);
+	}
+	/* Who published it matters as much as where: same accent as the country. */
+	.byline .publisher {
+		color: var(--color-accent);
+		font-weight: 600;
 	}
 	.quiet-note {
 		margin: 0;
@@ -821,7 +826,7 @@
 		fill: currentColor;
 	}
 	.rail-label {
-		font-size: 0.75rem;
+		font-size: 0.8125rem;
 		font-weight: 500;
 		line-height: 1;
 		font-variant-numeric: tabular-nums;
