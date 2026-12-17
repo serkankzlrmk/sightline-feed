@@ -17,9 +17,17 @@
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write .",
 		"test:unit": "vitest",
-		"test": "npm run test:unit -- --run"
+		"test": "npm run test:unit -- --run",
+		"cap:sync": "cap sync",
+		"cap:ios": "cap open ios",
+		"cap:android": "cap open android",
+		"cap:assets": "capacitor-assets generate --iconBackgroundColor '#f8f7f4' --splashBackgroundColor '#f8f7f4'"
 	},
 	"devDependencies": {
+		"@capacitor/android": "^8.7.1",
+		"@capacitor/assets": "^4.0.0",
+		"@capacitor/cli": "^8.7.1",
+		"@capacitor/ios": "^8.7.1",
 		"@eslint/js": "^10.0.1",
 		"@sveltejs/adapter-node": "^6.0.7",
 		"@sveltejs/kit": "^3.2.0",
@@ -39,6 +47,10 @@
 		"vitest": "^5.1.0"
 	},
 	"dependencies": {
+		"@capacitor/core": "^8.7.1",
+		"@capacitor/haptics": "^8.0.2",
+		"@capacitor/splash-screen": "^8.0.2",
+		"@capacitor/status-bar": "^8.0.4",
 		"@fontsource-variable/schibsted-grotesk": "^5.3.1"
 	}
 }

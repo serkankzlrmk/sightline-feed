@@ -20,6 +20,7 @@
 		type Card,
 		type SummaryResult
 	} from '#lib/feed.ts';
+	import { hapticTap } from '#lib/native.ts';
 
 	let { card, index = 0, hint = false }: { card: Card; index?: number; hint?: boolean } = $props();
 
@@ -99,6 +100,7 @@
 	async function toggleLike() {
 		if (busy) return;
 		busy = true;
+		void hapticTap();
 		const next = !liked;
 		// Optimistic: show the change at once, undo it if the server says no.
 		liked = next;
@@ -230,7 +232,9 @@
 			const dx = e.changedTouches[0].clientX - touchStartX;
 			if (showFacts && dx < -SWIPE_THRESHOLD) {
 				userFactsToggle = false;
+				void hapticTap();
 			} else if (!showFacts && dx > SWIPE_THRESHOLD) {
+				void hapticTap();
 				void toggleFacts();
 			}
 		}

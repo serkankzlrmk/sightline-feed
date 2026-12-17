@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Sightline Feed</string>
+    <string name="title_activity_main">Sightline Feed</string>
+    <string name="package_name">com.sightlinehumanitarian.feed</string>
+    <string name="custom_url_scheme">com.sightlinehumanitarian.feed</string>
+</resources>

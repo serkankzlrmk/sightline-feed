@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<title>Sightline Feed</title>
+		<style>
+			:root {
+				color-scheme: light;
+			}
+			body {
+				margin: 0;
+				min-height: 100dvh;
+				display: grid;
+				place-items: center;
+				padding: 2rem;
+				background: #f8f7f4;
+				color: #141518;
+				font-family:
+					system-ui,
+					-apple-system,
+					BlinkMacSystemFont,
+					'Segoe UI',
+					sans-serif;
+				text-align: center;
+			}
+			main {
+				display: grid;
+				justify-items: center;
+				gap: 0.75rem;
+				max-width: 20rem;
+			}
+			h1 {
+				margin: 0;
+				font-size: 1.35rem;
+				font-weight: 700;
+				letter-spacing: -0.02em;
+			}
+			p {
+				margin: 0;
+				font-size: 0.9375rem;
+				line-height: 1.5;
+				color: #5c5f66;
+			}
+			button {
+				margin-top: 0.5rem;
+				min-height: 44px;
+				padding: 0 1.25rem;
+				border: 1px solid #d7d3c8;
+				border-radius: 999px;
+				background: #ffffff;
+				color: #141518;
+				font: inherit;
+				font-size: 0.9375rem;
+				font-weight: 600;
+				cursor: pointer;
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<h1>Sightline Feed</h1>
+			<p>You appear to be offline. Connect to the internet to load the latest reports.</p>
+			<button type="button" onclick="location.reload()">Try again</button>
+		</main>
+	</body>
+</html>

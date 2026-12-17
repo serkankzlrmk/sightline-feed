@@ -10,6 +10,7 @@ const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 
 export default defineConfig(
 	includeIgnoreFile(gitignorePath),
+	{ ignores: ['ios/**', 'android/**', 'capacitor-web/**', 'assets/**'] },
 	js.configs.recommended,
 	ts.configs.recommendedTypeChecked,
 	svelte.configs.recommended,
@@ -17,7 +18,11 @@ export default defineConfig(
 	svelte.configs.prettier,
 	{
 		languageOptions: {
-			parserOptions: { projectService: true },
+			parserOptions: {
+				projectService: {
+					allowDefaultProject: ['capacitor.config.ts']
+				}
+			},
 			globals: { ...globals.browser, ...globals.node }
 		},
 		rules: {

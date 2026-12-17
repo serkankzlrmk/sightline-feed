@@ -14,6 +14,7 @@
 		type FeedPage,
 		type Filters
 	} from '#lib/feed.ts';
+	import { syncStatusBar } from '#lib/native.ts';
 	import type { PageProps } from './$types';
 
 	const FILTERS_KEY = 'feed:filters';
@@ -53,6 +54,10 @@
 	const activeCount = $derived(activeFilterCount(data.filters));
 	const showCaughtUp = $derived(activeCount > 0 && !cursor && cards.length > 0);
 	const headerDeep = $derived(cards.length > 0 && depthStyle(Math.min(current, totalCount)).deep);
+
+	$effect(() => {
+		void syncStatusBar(headerDeep);
+	});
 
 	// New filters -> new first page from the server: reset appended pages and continuation.
 	$effect.pre(() => {
