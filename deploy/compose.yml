@@ -14,7 +14,7 @@ x-logging: &logging
 
 services:
   feed-api:
-    image: ghcr.io/${IMAGE_OWNER}/sightline-feed-api:${FEED_VERSION:-latest}
+    image: ghcr.io/${IMAGE_OWNER}/sightline-feed/api:${FEED_VERSION:-latest}
     container_name: feed-api
     restart: unless-stopped
     env_file: .env
@@ -35,7 +35,7 @@ services:
       retries: 3
 
   feed-web:
-    image: ghcr.io/${IMAGE_OWNER}/sightline-feed-web:${FEED_VERSION:-latest}
+    image: ghcr.io/${IMAGE_OWNER}/sightline-feed/web:${FEED_VERSION:-latest}
     container_name: feed-web
     restart: unless-stopped
     environment:
