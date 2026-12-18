@@ -46,10 +46,18 @@ class SourceReport:
 
 
 def connect_readonly(path: Path) -> sqlite3.Connection:
-    """Open the source DB read-only. Raises FileNotFoundError if it is missing."""
+    """Open the source DB read-only. Raises FileNotFoundError if it is missing.
+
+    With source_immutable on, SQLite neither locks nor looks for the -wal/-shm files. That is
+    what lets the server mount the database file alone, read only, without its neighbours.
+    Changes still in the source's write-ahead log show up once the source checkpoints them.
+    """
+    from app.config import get_settings  # late: tests change settings per test
+
     if not path.is_file():
         raise FileNotFoundError(f"Source database not found: {path}")
-    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    flags = "mode=ro&immutable=1" if get_settings().source_immutable else "mode=ro"
+    conn = sqlite3.connect(f"file:{path}?{flags}", uri=True)
     conn.row_factory = sqlite3.Row
     return conn
 
