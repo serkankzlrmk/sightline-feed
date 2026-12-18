@@ -19,6 +19,7 @@
 	.capsule {
 		display: grid;
 		gap: var(--space-3);
+		container-type: inline-size;
 	}
 	dl {
 		display: grid;
@@ -69,7 +70,8 @@
 	.compact dl {
 		gap: var(--space-2);
 	}
-	@media (max-width: 340px) {
+	/* Too narrow for a label column (small phones, beside the action rail): label above. */
+	@container (max-width: 18.75rem) {
 		.row {
 			grid-template-columns: 1fr;
 			gap: 2px;

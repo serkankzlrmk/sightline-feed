@@ -530,6 +530,8 @@
 		color: var(--color-text);
 		overflow: hidden;
 		--rail-room: 18.5rem;
+		/* The rail reaches this far into the text column; text stays clear of it. */
+		--rail-gutter: 2.75rem;
 	}
 	.story.deep {
 		--color-bg: #0e1014;
@@ -572,7 +574,9 @@
 		overflow-y: auto;
 		scrollbar-width: none;
 		padding-top: var(--space-1);
-		/* Room to scroll the last lines clear of the action rail. */
+		/* Never under the action rail: a gutter on the right, and room below to scroll the last
+		   lines up past it. */
+		padding-right: var(--rail-gutter);
 		padding-bottom: var(--rail-room);
 		touch-action: pan-y;
 		transition: transform 0.18s ease-out;
