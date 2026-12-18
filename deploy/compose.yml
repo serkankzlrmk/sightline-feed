@@ -21,9 +21,13 @@ services:
     environment:
       # only feed-web can reach the API, over the private network below
       FEED_TRUSTED_PROXIES: '["127.0.0.0/8", "${FEED_NETWORK_RANGE:-172.30.77.0/24}"]'
+      FEED_SOURCE_DB_PATH: /source/source.db
+      FEED_SOURCE_IMMUTABLE: "true"
     volumes:
       - feed-data:/data
-      - source-db:/source:ro  # the source database, read only: Feed never writes to it
+      # The source database file alone, read only: Feed never writes to it and sees nothing
+      # else that sits next to it on the host.
+      - ${SOURCE_DB_FILE}:/source/source.db:ro
     networks: [feed]
     mem_limit: 384m
     cpus: 0.75
@@ -59,7 +63,8 @@ services:
 
 networks:
   feed:
-    internal: true  # no way out, no way in except from feed-web
+    # No published ports: only containers on this network (feed-web) reach the API. It is not
+    # "internal" because the API calls the AI provider for key facts.
     ipam:
       config: [{ subnet: "${FEED_NETWORK_RANGE:-172.30.77.0/24}" }]
   proxy:
@@ -69,6 +74,3 @@ networks:
 volumes:
   feed-data:
     name: feed-data
-  source-db:
-    name: ${SOURCE_VOLUME}
-    external: true

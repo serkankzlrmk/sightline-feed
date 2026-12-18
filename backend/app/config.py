@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     db_path: Path = REPO_ROOT / "data" / "feed.db"
     # Source data from Sightline. Always opened read-only.
     source_db_path: Path = REPO_ROOT / "data" / "sightline-slim.db"
+    # Read the source without locks or its -wal/-shm files (a single read-only file mount).
+    source_immutable: bool = False
     # Origins allowed to call the API from a browser (the web client in dev).
     cors_origins: list[str] = ["http://localhost:5173"]
     # Secret for hashing device ids into voter hashes. Empty: a random one is

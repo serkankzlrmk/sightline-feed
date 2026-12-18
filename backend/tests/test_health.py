@@ -60,3 +60,29 @@ def test_startup_creates_feed_db(tmp_path, monkeypatch):
         body = client.get("/health").json()
     assert body["status"] == "ok"
     assert body["feed_db"] == {"ok": True, "schema_version": len(migrations()), "cards": 0}
+
+
+def test_a_lone_wal_source_file_opens_with_immutable(tmp_path, monkeypatch):
+    """On the server the source file is mounted alone and read only, without -wal/-shm."""
+    import os
+
+    from app.config import get_settings
+    from app.source import connect_readonly
+
+    db = tmp_path / "source.db"
+    make_source_db(db)
+    with sqlite3.connect(db) as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+    os.chmod(db, 0o444)
+    os.chmod(tmp_path, 0o555)  # no way to create -shm next to it
+    try:
+        monkeypatch.setattr(get_settings(), "source_immutable", True)
+        assert source_status(db)["reports"] == 2
+        with connect_readonly(db) as conn:
+            try:
+                conn.execute("INSERT INTO reports VALUES (3, '2026-12-15')")
+                raise AssertionError("write went through")
+            except sqlite3.OperationalError as exc:
+                assert "readonly" in str(exc)
+    finally:
+        os.chmod(tmp_path, 0o755)

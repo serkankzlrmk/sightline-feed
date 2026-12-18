@@ -16,7 +16,7 @@ COPY backend/app ./app
 RUN useradd --uid 10001 --no-create-home feed && mkdir /data && chown feed /data
 USER feed
 ENV FEED_DB_PATH=/data/feed.db FEED_VOTER_SECRET_PATH=/data/voter-secret \
-    FEED_SOURCE_DB_PATH=/source/reliefweb.db
+    FEED_SOURCE_DB_PATH=/source/source.db
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", \
      "--no-access-log", "--no-server-header"]
