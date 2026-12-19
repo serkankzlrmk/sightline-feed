@@ -55,12 +55,15 @@ export type FilterOptions = {
 
 // ---- Filters ---------------------------------------------------------------
 
+// By the report's own date (UTC day), not by when it reached us: a report dated yesterday
+// that arrived today is under Yesterday. `from` and `to` count days back from today;
+// `from` is the first day included, `to` (when set) the first day after the range.
 export const DATE_OPTIONS = [
-	{ value: '', label: 'Any time', days: null },
-	// Arrival, not publication: reports are often published a day before they reach us.
-	{ value: 'today', label: 'New today', days: null },
-	{ value: '3d', label: 'Past 3 days', days: 2 },
-	{ value: 'week', label: 'Past week', days: 6 }
+	{ value: 'today', label: 'Today', from: 0, to: null },
+	{ value: 'yesterday', label: 'Yesterday', from: 1, to: 0 },
+	{ value: '3d', label: 'Past 3 days', from: 2, to: null },
+	{ value: 'week', label: 'Past week', from: 6, to: null },
+	{ value: '', label: 'Any time', from: null, to: null }
 ] as const;
 
 export type DateValue = (typeof DATE_OPTIONS)[number]['value'];
@@ -96,13 +99,26 @@ export function activeFilterCount(filters: Filters): number {
 	return filters.countries.length + (filters.theme ? 1 : 0) + (filters.date ? 1 : 0);
 }
 
-/** Publication dates have no time, so date filters are whole UTC days. */
-export function sinceDate(date: DateValue, now: Date = new Date()): string | null {
-	const option = DATE_OPTIONS.find((o) => o.value === date);
-	if (!option || option.days === null) return null;
+function utcDay(now: Date, daysBack: number): string {
 	const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-	d.setUTCDate(d.getUTCDate() - option.days);
+	d.setUTCDate(d.getUTCDate() - daysBack);
 	return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Publication-day bounds for a date filter, as whole UTC days: `since` is the first day
+ * included, `before` the first day after the range. Null for Any time.
+ */
+export function dateRange(
+	date: DateValue,
+	now: Date = new Date()
+): { since: string; before: string | null } | null {
+	const option = DATE_OPTIONS.find((o) => o.value === date);
+	if (!option || option.from === null) return null;
+	return {
+		since: utcDay(now, option.from),
+		before: option.to === null ? null : utcDay(now, option.to)
+	};
 }
 
 /** Query string for the backend feed endpoint. */
@@ -110,9 +126,9 @@ export function backendQuery(filters: Filters, cursor?: string | null, now?: Dat
 	const params = new URLSearchParams();
 	if (filters.countries.length) params.set('country', filters.countries.join(','));
 	if (filters.theme) params.set('theme', filters.theme);
-	const since = sinceDate(filters.date, now);
-	if (since) params.set('since', since);
-	if (filters.date === 'today') params.set('new', 'true');
+	const range = dateRange(filters.date, now);
+	if (range) params.set('since', range.since);
+	if (range?.before) params.set('before', range.before);
 	if (cursor) params.set('cursor', cursor);
 	return params.toString();
 }

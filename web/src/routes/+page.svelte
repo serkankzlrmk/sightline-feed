@@ -70,8 +70,9 @@
 	const today = $derived(
 		activeCount === 0 && data.today && data.today.count > 0 ? data.today : null
 	);
-	// The notice only offers what a refresh would show: the full feed or New today.
-	const noticeOn = $derived(activeCount === 0 || data.filters.date === 'today');
+	// The notice counts arrivals, so it only shows on the full feed, where a refresh brings
+	// every one of them in. Date filters follow the report's own date, not its arrival.
+	const noticeOn = $derived(activeCount === 0);
 	const newestLoaded = $derived(
 		data.today?.newest_added_at ??
 			cards.reduce<string | null>(
