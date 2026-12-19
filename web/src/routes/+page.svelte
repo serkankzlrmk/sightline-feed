@@ -16,7 +16,8 @@
 		updatedAt,
 		type Card,
 		type FeedPage,
-		type Filters
+		type Filters,
+		type Today
 	} from '#lib/feed.ts';
 	import { syncStatusBar } from '#lib/native.ts';
 	import type { PageProps } from './$types';
@@ -43,6 +44,9 @@
 	let showHint = $state(false);
 	// The previous visit, read once: cards that arrived after it are marked New all visit long.
 	let lastVisit: string | null = $state(null);
+	// Arrived since the last visit (strip) and since this page loaded (the in-app notice).
+	let sinceVisit = $state(0);
+	let arrived = $state(0);
 	let filtersOpen = $state(false);
 	let sentinel: HTMLElement | undefined = $state();
 	// Server renders UTC; the browser switches to the reader's own time zone.
@@ -65,6 +69,15 @@
 	const showCaughtUp = $derived(activeCount > 0 && !cursor && cards.length > 0);
 	const today = $derived(
 		activeCount === 0 && data.today && data.today.count > 0 ? data.today : null
+	);
+	// The notice only offers what a refresh would show: the full feed or New today.
+	const noticeOn = $derived(activeCount === 0 || data.filters.date === 'today');
+	const newestLoaded = $derived(
+		data.today?.newest_added_at ??
+			cards.reduce<string | null>(
+				(max, c) => (c.added_at && (!max || c.added_at > max) ? c.added_at : max),
+				null
+			)
 	);
 	const headerDeep = $derived(cards.length > 0 && depthStyle(Math.min(current, totalCount)).deep);
 
@@ -131,6 +144,32 @@
 		}
 	}
 
+	const CHECK_EVERY_MS = 5 * 60 * 1000;
+
+	async function arrivalsAfter(after: string): Promise<number> {
+		try {
+			const res = await fetch(`/api/today?after=${encodeURIComponent(after)}`, {
+				cache: 'no-store'
+			});
+			if (!res.ok) return 0;
+			return ((await res.json()) as Today).after_count ?? 0;
+		} catch {
+			return 0;
+		}
+	}
+
+	async function checkArrivals() {
+		if (document.visibilityState !== 'visible' || !newestLoaded) return;
+		arrived = await arrivalsAfter(newestLoaded);
+	}
+
+	async function showArrivals() {
+		arrived = 0;
+		await invalidateAll();
+		if (lastVisit) sinceVisit = await arrivalsAfter(lastVisit);
+		window.scrollTo({ top: 0, behavior: 'smooth' });
+	}
+
 	function applyFilters(next: Filters) {
 		localStorage.setItem(FILTERS_KEY, JSON.stringify(next));
 		void goto(feedUrl(next));
@@ -167,6 +206,13 @@
 		}
 
 		lastVisit = localStorage.getItem(VISIT_KEY);
+		if (lastVisit) void arrivalsAfter(lastVisit).then((n) => (sinceVisit = n));
+		// The app often resumes from the background with an old page: check on return too.
+		const timer = window.setInterval(() => void checkArrivals(), CHECK_EVERY_MS);
+		const onShow = () => {
+			if (document.visibilityState === 'visible') void checkArrivals();
+		};
+		document.addEventListener('visibilitychange', onShow);
 		const rememberVisit = () => localStorage.setItem(VISIT_KEY, new Date().toISOString());
 		const onHide = () => {
 			if (document.visibilityState === 'hidden') rememberVisit();
@@ -186,6 +232,8 @@
 		return () => {
 			window.removeEventListener('scroll', track);
 			document.removeEventListener('visibilitychange', onHide);
+			document.removeEventListener('visibilitychange', onShow);
+			window.clearInterval(timer);
 			window.removeEventListener('pagehide', rememberVisit);
 		};
 	});
@@ -244,10 +292,19 @@
 		>
 			<span class="today-dot" aria-hidden="true"></span>
 			<span class="today-text">
-				<strong>{today.count} new {today.count === 1 ? 'report' : 'reports'} today</strong>
-				{#if today.countries.length}<span class="today-where">
-						Most from {todayCountries(today)}
-					</span>{/if}
+				{#if sinceVisit > 0}
+					<strong>{sinceVisit} new since your last visit</strong>
+					<span class="today-where">
+						{today.count} today{today.countries.length
+							? `, most from ${todayCountries(today)}`
+							: ''}
+					</span>
+				{:else}
+					<strong>{today.count} new {today.count === 1 ? 'report' : 'reports'} today</strong>
+					{#if today.countries.length}<span class="today-where">
+							Most from {todayCountries(today)}
+						</span>{/if}
+				{/if}
 			</span>
 			<svg class="today-go" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
 				<path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" />
@@ -255,6 +312,15 @@
 		</button>
 	{/if}
 {/snippet}
+
+{#if arrived > 0 && noticeOn}
+	<div class="arrivals" role="status">
+		<button type="button" onclick={showArrivals}>
+			<span class="today-dot" aria-hidden="true"></span>
+			{arrived} new {arrived === 1 ? 'report' : 'reports'} arrived. Show
+		</button>
+	</div>
+{/if}
 
 <FeedHeader
 	{updated}
@@ -407,6 +473,46 @@
 		font-size: 0.875rem;
 		white-space: nowrap;
 		text-overflow: ellipsis;
+	}
+	/* In-app notice: new reports came in while the page was open or in the background. */
+	.arrivals {
+		position: fixed;
+		z-index: 30;
+		top: calc(env(safe-area-inset-top, 0px) + 4.5rem);
+		left: 0;
+		right: 0;
+		display: flex;
+		justify-content: center;
+		pointer-events: none;
+	}
+	.arrivals button {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		min-height: var(--tap);
+		padding: 0 1rem;
+		border: none;
+		border-radius: 999px;
+		background: var(--color-text);
+		color: var(--color-bg);
+		font: inherit;
+		font-size: 0.9375rem;
+		font-weight: 600;
+		box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+		cursor: pointer;
+		pointer-events: auto;
+		animation: arrive 240ms ease-out;
+	}
+	@keyframes arrive {
+		from {
+			transform: translateY(-8px);
+			opacity: 0;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.arrivals button {
+			animation: none;
+		}
 	}
 	.today-go {
 		flex: none;

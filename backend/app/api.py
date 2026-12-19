@@ -4,7 +4,7 @@ import hmac
 import re
 import sqlite3
 from collections.abc import Iterator
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -118,11 +118,27 @@ def get_feed(
     )
 
 
+def parse_after(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    try:
+        moment = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(422, "after must be an ISO date and time") from exc
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 @router.get("/feed/v1/today")
-def get_today(db: Db, response: Response) -> dict:
-    """Reports that arrived in the last day: how many, and the top countries."""
-    response.headers["Cache-Control"] = FEED_CACHE
-    return feed.today(db)
+def get_today(db: Db, response: Response, after: str | None = None) -> dict:
+    """Reports that arrived in the last day: how many, and the top countries.
+
+    after: ISO date and time; adds after_count, how many arrived since then.
+    """
+    # With after, the answer is a fresh check for new reports: never serve it from a cache.
+    response.headers["Cache-Control"] = "no-store" if after else FEED_CACHE
+    return feed.today(db, after=parse_after(after))
 
 
 @router.get("/feed/v1/filters")

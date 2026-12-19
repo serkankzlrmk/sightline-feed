@@ -36,6 +36,8 @@ export type Card = {
 /** Reports that arrived in the last day: the Today strip. */
 export type Today = {
 	count: number;
+	/** Arrived after the `after` time asked for; null when none was given. */
+	after_count: number | null;
 	since: string;
 	newest_added_at: string | null;
 	countries: { iso3: string; name: string; count: number }[];
@@ -231,6 +233,25 @@ export function publishedLabel(value: string | null, now: Date = new Date()): st
 	if (days === 1) return 'Yesterday';
 	if (days < 7) return `${days} days ago`;
 	return formatDate(value);
+}
+
+/** Arrivals within this long say when they came: "Added 3 h ago". */
+const ADDED_WINDOW_HOURS = 48;
+
+/** "Added just now", "Added 3 h ago"; null for older or unknown arrivals. */
+export function addedLabel(value: string | null, now: Date = new Date()): string | null {
+	if (!value) return null;
+	const at = Date.parse(value);
+	if (Number.isNaN(at)) return null;
+	const hours = Math.floor((now.getTime() - at) / 3600000);
+	if (hours >= ADDED_WINDOW_HOURS) return null;
+	return hours < 1 ? 'Added just now' : `Added ${hours} h ago`;
+}
+
+/** Publication label for a byline that also says when the report arrived. */
+export function publishedPhrase(label: string): string {
+	const word = label === 'Today' || label === 'Yesterday' ? label.toLowerCase() : label;
+	return `Published ${word}`;
 }
 
 /** A stable hue per country, so each place keeps its own tint across cards. */

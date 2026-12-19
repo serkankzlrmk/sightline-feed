@@ -9,6 +9,8 @@ import {
 	filtersToParams,
 	formatDate,
 	sinceDate,
+	addedLabel,
+	publishedPhrase,
 	todayCountries,
 	arrivedSince,
 	splitCountries,
@@ -63,6 +65,7 @@ describe('sinceDate', () => {
 describe('today', () => {
 	const today = (names: string[]) => ({
 		count: 9,
+		after_count: null,
 		since: '',
 		newest_added_at: null,
 		countries: names.map((name, i) => ({ iso3: `X${i}X`, name, count: 1 }))
@@ -151,5 +154,22 @@ describe('surfaceAt', () => {
 		const at = (p: number) => surfaceAt(p).match(/--from: ([^;]+);/)?.[1];
 		expect(at(4.9)).toBe(at(4));
 		expect(at(5)).not.toBe(at(4));
+	});
+});
+
+describe('arrival labels', () => {
+	const now = new Date('2026-12-19T14:30:00Z');
+
+	it('says when a recent report arrived', () => {
+		expect(addedLabel('2026-12-19T14:10:00Z', now)).toBe('Added just now');
+		expect(addedLabel('2026-12-19T06:02:11Z', now)).toBe('Added 8 h ago');
+		expect(addedLabel('2026-12-17T14:00:00Z', now)).toBeNull();
+		expect(addedLabel(null, now)).toBeNull();
+	});
+
+	it('words the publication date next to it', () => {
+		expect(publishedPhrase('Yesterday')).toBe('Published yesterday');
+		expect(publishedPhrase('3 days ago')).toBe('Published 3 days ago');
+		expect(publishedPhrase('12 Dec')).toBe('Published 12 Dec');
 	});
 });

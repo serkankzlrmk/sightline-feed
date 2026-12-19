@@ -23,8 +23,9 @@ export function fetchFeed(fetchFn: typeof fetch, filters: Filters, cursor?: stri
 }
 
 /** Reports that arrived in the last day. */
-export function fetchToday(fetchFn: typeof fetch) {
-	return getJson<Today>(fetchFn, '/feed/v1/today');
+export function fetchToday(fetchFn: typeof fetch, after?: string | null) {
+	const query = after ? `?after=${encodeURIComponent(after)}` : '';
+	return getJson<Today>(fetchFn, `/feed/v1/today${query}`);
 }
 
 /** Filter options; with countries, themes are limited to those countries' cards. */

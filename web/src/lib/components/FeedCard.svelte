@@ -16,7 +16,9 @@
 	import {
 		compactCount,
 		depthStyle,
+		addedLabel,
 		publishedLabel,
+		publishedPhrase,
 		splitCountries,
 		type Capsule,
 		type Card,
@@ -108,8 +110,15 @@
 	const split = $derived(splitCountries(card.countries, 1));
 	const look = $derived(depthStyle(index));
 	const when = $derived(publishedLabel(card.published_at));
+	// A report published yesterday can reach us today: say both, so "New" never reads as stale.
+	const added = $derived(addedLabel(card.added_at));
 	const bylineParts = $derived(
-		[card.publisher, when, card.language?.toUpperCase()].filter((v): v is string => Boolean(v))
+		[
+			card.publisher,
+			when && added ? publishedPhrase(when) : when,
+			added,
+			card.language?.toUpperCase()
+		].filter((v): v is string => Boolean(v))
 	);
 	const titleId = $derived(`card-${card.id}-title`);
 	const size = $derived(card.title.length > 110 ? 'long' : card.title.length > 65 ? 'mid' : '');

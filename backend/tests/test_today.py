@@ -70,7 +70,20 @@ def test_today_is_empty_when_nothing_arrived(tmp_path, monkeypatch):
         conn.close()
         assert c.get("/feed/v1/today").json() == {
             "count": 0,
+            "after_count": None,
             "since": c.get("/feed/v1/today").json()["since"],
             "newest_added_at": None,
             "countries": [],
         }
+
+
+def test_after_counts_reports_since_a_moment(client):
+    body = client.get("/feed/v1/today", params={"after": ago(hours=4)}).json()
+    assert body["after_count"] == 2  # the reports from two and three hours ago
+    stamp = client.get("/feed/v1/today").json()["newest_added_at"]
+    assert client.get("/feed/v1/today", params={"after": stamp}).json()["after_count"] == 0
+    assert client.get("/feed/v1/today").json()["after_count"] is None
+
+
+def test_after_must_be_a_time(client):
+    assert client.get("/feed/v1/today", params={"after": "soon"}).status_code == 422

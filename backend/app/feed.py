@@ -260,8 +260,12 @@ def today_cutoff(now: datetime | None = None) -> str:
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def today(conn: sqlite3.Connection, now: datetime | None = None) -> dict:
-    """How many reports arrived in the last day, and the countries with the most of them."""
+def today(conn: sqlite3.Connection, now: datetime | None = None, after: str | None = None) -> dict:
+    """How many reports arrived in the last day, and the countries with the most of them.
+
+    after: a UTC stamp (the reader's last visit, or the newest card they already have);
+    after_count says how many arrived since then, for the in-app "new reports" notice.
+    """
     cutoff = today_cutoff(now)
     count, newest = conn.execute(
         "SELECT COUNT(*), MAX(added_at) FROM cards WHERE added_at >= ?", [cutoff]
@@ -273,8 +277,14 @@ def today(conn: sqlite3.Connection, now: datetime | None = None) -> dict:
            GROUP BY cc.iso3 ORDER BY n DESC, name LIMIT ?""",
         [cutoff, TODAY_TOP_COUNTRIES],
     ).fetchall()
+    after_count = None
+    if after:
+        after_count = conn.execute(
+            "SELECT COUNT(*) FROM cards WHERE added_at > ?", [after]
+        ).fetchone()[0]
     return {
         "count": count,
+        "after_count": after_count,
         "since": cutoff,
         "newest_added_at": newest,
         "countries": [{"iso3": r["iso3"], "name": r["name"], "count": r["n"]} for r in top],
