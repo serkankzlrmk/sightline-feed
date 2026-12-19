@@ -29,6 +29,16 @@ export type Card = {
 	summary: Capsule | null;
 	source_url: string | null;
 	source_redirect: string;
+	/** When the report reached Sightline (UTC); null for cards from before this was kept. */
+	added_at: string | null;
+};
+
+/** Reports that arrived in the last day: the Today strip. */
+export type Today = {
+	count: number;
+	since: string;
+	newest_added_at: string | null;
+	countries: { iso3: string; name: string; count: number }[];
 };
 
 export type Freshness = { data_as_of: string | null; synced_at: string | null };
@@ -45,7 +55,8 @@ export type FilterOptions = {
 
 export const DATE_OPTIONS = [
 	{ value: '', label: 'Any time', days: null },
-	{ value: 'today', label: 'Today', days: 0 },
+	// Arrival, not publication: reports are often published a day before they reach us.
+	{ value: 'today', label: 'New today', days: null },
 	{ value: '3d', label: 'Past 3 days', days: 2 },
 	{ value: 'week', label: 'Past week', days: 6 }
 ] as const;
@@ -99,8 +110,21 @@ export function backendQuery(filters: Filters, cursor?: string | null, now?: Dat
 	if (filters.theme) params.set('theme', filters.theme);
 	const since = sinceDate(filters.date, now);
 	if (since) params.set('since', since);
+	if (filters.date === 'today') params.set('new', 'true');
 	if (cursor) params.set('cursor', cursor);
 	return params.toString();
+}
+
+/** "Sudan, Chad and Yemen": the countries with most of today's reports. */
+export function todayCountries(today: Today): string {
+	const names = today.countries.map((c) => c.name);
+	if (names.length <= 1) return names.join('');
+	return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** Did this card arrive after the reader's last visit? Never true on a first visit. */
+export function arrivedSince(card: Pick<Card, 'added_at'>, lastVisit: string | null): boolean {
+	return Boolean(card.added_at && lastVisit && card.added_at > lastVisit);
 }
 
 // ---- Display -----------------------------------------------------------------

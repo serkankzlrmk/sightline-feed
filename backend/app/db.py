@@ -13,7 +13,9 @@ MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 def connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     # Autocommit mode: multi-statement writes open their own BEGIN ... COMMIT.
-    conn = sqlite3.connect(path, timeout=5, isolation_level=None)
+    # check_same_thread off: FastAPI may open a request's connection in one worker thread and
+    # run the endpoint in another. Each connection still serves one request at a time.
+    conn = sqlite3.connect(path, timeout=5, isolation_level=None, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA synchronous = NORMAL")

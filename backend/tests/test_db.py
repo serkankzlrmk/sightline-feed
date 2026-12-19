@@ -127,3 +127,20 @@ def test_failed_migration_rolls_back(tmp_path, monkeypatch):
     assert c.execute("PRAGMA user_version").fetchone()[0] == 1
     tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert tables == {"a"}
+
+
+def test_a_connection_can_be_used_from_another_thread(tmp_path):
+    """FastAPI can open a request's connection and run the endpoint in different threads."""
+    import threading
+
+    from app.db import connect
+
+    conn = connect(tmp_path / "feed.db")
+    result = {}
+    worker = threading.Thread(
+        target=lambda: result.update(v=conn.execute("SELECT 1").fetchone()[0])
+    )
+    worker.start()
+    worker.join()
+    conn.close()
+    assert result == {"v": 1}

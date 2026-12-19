@@ -2,7 +2,7 @@ import type { RequestEvent } from '@sveltejs/kit';
 // Server-only access to the Feed backend. The browser talks to SvelteKit routes,
 // never to the backend directly, so the backend address stays private.
 import { FEED_API_URL } from '$app/env/private';
-import type { Card, FeedPage, FilterOptions, Filters } from '#lib/feed.ts';
+import type { Card, FeedPage, FilterOptions, Filters, Today } from '#lib/feed.ts';
 import { backendQuery } from '#lib/feed.ts';
 
 export class BackendError extends Error {
@@ -20,6 +20,11 @@ async function getJson<T>(fetchFn: typeof fetch, path: string): Promise<T> {
 export function fetchFeed(fetchFn: typeof fetch, filters: Filters, cursor?: string | null) {
 	const query = backendQuery(filters, cursor);
 	return getJson<FeedPage>(fetchFn, `/feed/v1${query ? `?${query}` : ''}`);
+}
+
+/** Reports that arrived in the last day. */
+export function fetchToday(fetchFn: typeof fetch) {
+	return getJson<Today>(fetchFn, '/feed/v1/today');
 }
 
 /** Filter options; with countries, themes are limited to those countries' cards. */

@@ -10,6 +10,7 @@ import re
 import sqlite3
 import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from app.config import get_settings
@@ -107,6 +108,19 @@ def card_fields(report: SourceReport) -> dict:
     }
 
 
+def utc_stamp(value: str | None) -> str | None:
+    """'2026-12-15T06:05:23.4+00:00' -> '2026-12-15T06:05:23Z'; None if unreadable."""
+    if not value:
+        return None
+    try:
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 FIELDS = [
     "title",
     "url",
@@ -153,13 +167,16 @@ def _apply(feed: sqlite3.Connection, reports: list[SourceReport], result: SyncRe
             current = existing.get(source_id)
             if current is None:
                 card_id = feed.execute(
-                    f"INSERT INTO cards (source, source_id, {columns}) "
-                    f"VALUES (?, ?, {', '.join('?' * len(FIELDS))})",
-                    [SOURCE, source_id, *values],
+                    f"INSERT INTO cards (source, source_id, added_at, {columns}) "
+                    f"VALUES (?, ?, ?, {', '.join('?' * len(FIELDS))})",
+                    [SOURCE, source_id, utc_stamp(report.ingested_at), *values],
                 ).lastrowid
                 _write_related(feed, card_id, countries, themes)
                 result.inserted += 1
-            elif current[1:] != (values, countries, themes):
+            elif current[4] is None and (added := utc_stamp(report.ingested_at)):
+                # Cards from before added_at existed: fill it in once, never move it later.
+                feed.execute("UPDATE cards SET added_at = ? WHERE id = ?", [added, current[0]])
+            if current is not None and current[1:4] != (values, countries, themes):
                 card_id = current[0]
                 assignments = ", ".join(f"{f} = ?" for f in FIELDS)
                 feed.execute(
@@ -177,7 +194,9 @@ def _apply(feed: sqlite3.Connection, reports: list[SourceReport], result: SyncRe
         raise
 
 
-def _load_existing(feed: sqlite3.Connection) -> dict[str, tuple[int, tuple, tuple, tuple]]:
+def _load_existing(
+    feed: sqlite3.Connection,
+) -> dict[str, tuple[int, tuple, tuple, tuple, str | None]]:
     countries: dict[int, list] = {}
     for row in feed.execute("SELECT card_id, name, iso3 FROM card_countries ORDER BY rowid"):
         countries.setdefault(row[0], []).append((row[1], row[2]))
@@ -186,14 +205,16 @@ def _load_existing(feed: sqlite3.Connection) -> dict[str, tuple[int, tuple, tupl
         themes.setdefault(row[0], []).append(row[1])
     existing = {}
     for row in feed.execute(
-        f"SELECT id, source_id, {', '.join(FIELDS)} FROM cards WHERE source = ?", [SOURCE]
+        f"SELECT id, source_id, added_at, {', '.join(FIELDS)} FROM cards WHERE source = ?",
+        [SOURCE],
     ):
         card_id = row[0]
         existing[row[1]] = (
             card_id,
-            tuple(row[2:]),
+            tuple(row[3:]),
             tuple(countries.get(card_id, [])),
             tuple(themes.get(card_id, [])),
+            row[2],
         )
     return existing
 

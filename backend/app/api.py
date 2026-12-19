@@ -62,13 +62,21 @@ def parse_since(raw: str | None) -> str | None:
         raise HTTPException(422, "since must be a date: YYYY-MM-DD") from exc
 
 
-def feed_page(db, response, *, countries, since, cursor, limit, themes=None) -> dict:
+def feed_page(
+    db, response, *, countries, since, cursor, limit, themes=None, added_since=None
+) -> dict:
     try:
         position = feed.Cursor.decode(cursor) if cursor else None
     except feed.InvalidCursor as exc:
         raise HTTPException(422, "invalid cursor") from exc
     cards, next_cursor = feed.list_cards(
-        db, countries=countries, themes=themes, since=since, cursor=position, limit=limit
+        db,
+        countries=countries,
+        themes=themes,
+        since=since,
+        added_since=added_since,
+        cursor=position,
+        limit=limit,
     )
     response.headers["Cache-Control"] = FEED_CACHE
     return {
@@ -88,6 +96,7 @@ def get_feed(
     country: str | None = None,
     theme: str | None = None,
     since: str | None = None,
+    new: bool = False,
     cursor: str | None = None,
     limit: Limit = feed.DEFAULT_LIMIT,
 ) -> dict:
@@ -95,6 +104,7 @@ def get_feed(
 
     country: comma-separated ISO3 codes. theme: comma-separated theme names.
     since: YYYY-MM-DD (publication dates have no time, so filters are day-based).
+    new: only reports that arrived in the last day (see /feed/v1/today).
     """
     return feed_page(
         db,
@@ -102,9 +112,17 @@ def get_feed(
         countries=parse_countries(country),
         themes=parse_themes(theme),
         since=parse_since(since),
+        added_since=feed.today_cutoff() if new else None,
         cursor=cursor,
         limit=limit,
     )
+
+
+@router.get("/feed/v1/today")
+def get_today(db: Db, response: Response) -> dict:
+    """Reports that arrived in the last day: how many, and the top countries."""
+    response.headers["Cache-Control"] = FEED_CACHE
+    return feed.today(db)
 
 
 @router.get("/feed/v1/filters")

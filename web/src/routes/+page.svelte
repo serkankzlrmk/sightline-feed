@@ -7,7 +7,10 @@
 	import FilterSheet from '#lib/components/FilterSheet.svelte';
 	import {
 		activeFilterCount,
+		arrivedSince,
+		EMPTY_FILTERS,
 		filtersToParams,
+		todayCountries,
 		depthStyle,
 		surfaceAt,
 		updatedAt,
@@ -20,6 +23,7 @@
 
 	const FILTERS_KEY = 'feed:filters';
 	const HINT_KEY = 'feed:hint-seen';
+	const VISIT_KEY = 'feed:last-visit';
 
 	let { data }: PageProps = $props();
 
@@ -37,6 +41,8 @@
 	let beyondError = $state(false);
 
 	let showHint = $state(false);
+	// The previous visit, read once: cards that arrived after it are marked New all visit long.
+	let lastVisit: string | null = $state(null);
 	let filtersOpen = $state(false);
 	let sentinel: HTMLElement | undefined = $state();
 	// Server renders UTC; the browser switches to the reader's own time zone.
@@ -57,6 +63,9 @@
 	const endStyle = $derived(depthStyle(totalCount));
 	const activeCount = $derived(activeFilterCount(data.filters));
 	const showCaughtUp = $derived(activeCount > 0 && !cursor && cards.length > 0);
+	const today = $derived(
+		activeCount === 0 && data.today && data.today.count > 0 ? data.today : null
+	);
 	const headerDeep = $derived(cards.length > 0 && depthStyle(Math.min(current, totalCount)).deep);
 
 	$effect(() => {
@@ -157,6 +166,14 @@
 			}
 		}
 
+		lastVisit = localStorage.getItem(VISIT_KEY);
+		const rememberVisit = () => localStorage.setItem(VISIT_KEY, new Date().toISOString());
+		const onHide = () => {
+			if (document.visibilityState === 'hidden') rememberVisit();
+		};
+		document.addEventListener('visibilitychange', onHide);
+		window.addEventListener('pagehide', rememberVisit);
+
 		if (!localStorage.getItem(HINT_KEY)) {
 			showHint = true;
 			const hide = () => {
@@ -166,7 +183,11 @@
 			};
 			window.addEventListener('scroll', hide, { passive: true });
 		}
-		return () => window.removeEventListener('scroll', track);
+		return () => {
+			window.removeEventListener('scroll', track);
+			document.removeEventListener('visibilitychange', onHide);
+			window.removeEventListener('pagehide', rememberVisit);
+		};
 	});
 
 	// Load the next page a little before the reader reaches the end.
@@ -214,6 +235,27 @@
 	/>
 </svelte:head>
 
+{#snippet todayStrip()}
+	{#if today}
+		<button
+			type="button"
+			class="today"
+			onclick={() => applyFilters({ ...EMPTY_FILTERS, date: 'today' })}
+		>
+			<span class="today-dot" aria-hidden="true"></span>
+			<span class="today-text">
+				<strong>{today.count} new {today.count === 1 ? 'report' : 'reports'} today</strong>
+				{#if today.countries.length}<span class="today-where">
+						Most from {todayCountries(today)}
+					</span>{/if}
+			</span>
+			<svg class="today-go" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+				<path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" />
+			</svg>
+		</button>
+	{/if}
+{/snippet}
+
 <FeedHeader
 	{updated}
 	{activeCount}
@@ -239,7 +281,13 @@
 		</div>
 	{:else}
 		{#each cards as card, i (card.id)}
-			<FeedCard {card} index={i} hint={i === 0 && showHint} />
+			<FeedCard
+				{card}
+				index={i}
+				hint={i === 0 && showHint}
+				isNew={arrivedSince(card, lastVisit)}
+				lead={i === 0 && today ? todayStrip : undefined}
+			/>
 		{/each}
 
 		{#if showCaughtUp}
@@ -318,6 +366,52 @@
 <FilterSheet bind:open={filtersOpen} filters={data.filters} onApply={applyFilters} />
 
 <style>
+	/* Today strip: sits above the first card's kicker. */
+	.today {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		width: 100%;
+		min-height: var(--tap);
+		margin: 0 0 var(--space-1);
+		padding: 0.5rem 0.75rem;
+		border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
+		border-radius: 12px;
+		background: color-mix(in srgb, var(--color-accent) 9%, transparent);
+		color: var(--color-text);
+		font: inherit;
+		font-size: 0.9375rem;
+		line-height: 1.3;
+		text-align: left;
+		cursor: pointer;
+	}
+	.today:hover {
+		background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+	}
+	.today-dot {
+		flex: none;
+		width: 8px;
+		height: 8px;
+		border-radius: 999px;
+		background: var(--color-accent);
+	}
+	.today-text {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+	}
+	.today-where {
+		overflow: hidden;
+		color: var(--color-secondary);
+		font-size: 0.875rem;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+	.today-go {
+		flex: none;
+		color: var(--color-secondary);
+	}
 	.feed {
 		margin: 0;
 	}

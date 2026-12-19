@@ -9,6 +9,8 @@ import {
 	filtersToParams,
 	formatDate,
 	sinceDate,
+	todayCountries,
+	arrivedSince,
 	splitCountries,
 	updatedAt,
 	depth,
@@ -37,19 +39,47 @@ describe('filters in the URL', () => {
 describe('sinceDate', () => {
 	it('maps presets to whole UTC days', () => {
 		expect(sinceDate('', NOW)).toBeNull();
-		expect(sinceDate('today', NOW)).toBe('2026-12-16');
+		expect(sinceDate('today', NOW)).toBeNull(); // arrival-based, see backendQuery
 		expect(sinceDate('3d', NOW)).toBe('2026-12-14');
 		expect(sinceDate('week', NOW)).toBe('2026-12-10');
 	});
 
 	it('builds the backend query', () => {
-		const q = backendQuery({ countries: ['SDN'], theme: 'Health', date: 'today' }, 'abc', NOW);
+		const q = backendQuery({ countries: ['SDN'], theme: 'Health', date: '3d' }, 'abc', NOW);
 		expect(Object.fromEntries(new URLSearchParams(q))).toEqual({
 			country: 'SDN',
 			theme: 'Health',
-			since: '2026-12-16',
+			since: '2026-12-14',
 			cursor: 'abc'
 		});
+	});
+
+	it('asks for newly arrived reports for New today', () => {
+		const q = backendQuery({ countries: [], theme: '', date: 'today' }, null, NOW);
+		expect(Object.fromEntries(new URLSearchParams(q))).toEqual({ new: 'true' });
+	});
+});
+
+describe('today', () => {
+	const today = (names: string[]) => ({
+		count: 9,
+		since: '',
+		newest_added_at: null,
+		countries: names.map((name, i) => ({ iso3: `X${i}X`, name, count: 1 }))
+	});
+
+	it('names the top countries in a sentence', () => {
+		expect(todayCountries(today([]))).toBe('');
+		expect(todayCountries(today(['Sudan']))).toBe('Sudan');
+		expect(todayCountries(today(['Sudan', 'Chad', 'Yemen']))).toBe('Sudan, Chad and Yemen');
+	});
+
+	it('marks cards that arrived after the last visit only', () => {
+		const card = { added_at: '2026-12-18T06:05:00Z' };
+		expect(arrivedSince(card, null)).toBe(false);
+		expect(arrivedSince(card, '2026-12-17T20:00:00Z')).toBe(true);
+		expect(arrivedSince(card, '2026-12-18T07:00:00Z')).toBe(false);
+		expect(arrivedSince({ added_at: null }, '2026-12-17T20:00:00Z')).toBe(false);
 	});
 });
 
