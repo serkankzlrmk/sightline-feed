@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { onMount } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 	import SummaryCapsule from '#lib/components/SummaryCapsule.svelte';
 	import {
 		deviceId,
@@ -24,7 +24,21 @@
 	} from '#lib/feed.ts';
 	import { copyText, hapticTap, shareLink } from '#lib/native.ts';
 
-	let { card, index = 0, hint = false }: { card: Card; index?: number; hint?: boolean } = $props();
+	let {
+		card,
+		index = 0,
+		hint = false,
+		isNew = false,
+		lead
+	}: {
+		card: Card;
+		index?: number;
+		hint?: boolean;
+		/** Arrived after the reader's last visit. */
+		isNew?: boolean;
+		/** Shown above the kicker (the Today strip on the first card). */
+		lead?: Snippet;
+	} = $props();
 
 	let showAllCountries = $state(false);
 	let liked = $state(false);
@@ -255,7 +269,9 @@
 <article class="story" class:deep={look.deep} style={look.vars} aria-labelledby={titleId}>
 	<div class="stage">
 		<div class="content" class:busy={showFacts && feedback !== 'hidden'}>
+			{@render lead?.()}
 			<p class="kicker">
+				{#if isNew}<span class="new">New</span>{/if}
 				<span class="countries">
 					{#each showAllCountries ? card.countries : split.visible as country, i (country.name)}
 						{#if i > 0}<span aria-hidden="true">, </span>{/if}<span>{country.name}</span>
@@ -596,6 +612,16 @@
 	.countries {
 		font-weight: 700;
 		color: var(--color-accent);
+	}
+	.new {
+		align-self: center;
+		padding: 1px 7px;
+		border-radius: 999px;
+		background: var(--color-accent);
+		color: var(--color-bg);
+		font-size: 0.75rem;
+		font-weight: 700;
+		line-height: 1.4;
 	}
 	.format {
 		font-weight: 400;

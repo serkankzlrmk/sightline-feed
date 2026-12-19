@@ -43,6 +43,7 @@ class SourceReport:
     countries: tuple[str, ...]
     themes: tuple[str, ...]
     lead_text: str | None  # first text chunk (HTML body preferred over PDF)
+    ingested_at: str | None = None  # when the report reached the source
 
 
 def connect_readonly(path: Path) -> sqlite3.Connection:
@@ -78,7 +79,7 @@ def iter_reports(conn: sqlite3.Connection) -> Iterator[SourceReport]:
     rows = conn.execute(
         """
         SELECT d.report_id, d.title, d.published_at, d.publisher, d.url, d.format_type,
-               d.language, r.countries, r.themes,
+               d.language, d.ingested_at, r.countries, r.themes,
                (SELECT c.content FROM chunks c
                  WHERE c.report_id = d.report_id
                  ORDER BY (c.source_type = 'html') DESC, c.chunk_index
@@ -100,6 +101,7 @@ def iter_reports(conn: sqlite3.Connection) -> Iterator[SourceReport]:
             countries=_parse_list(row["countries"]),
             themes=_parse_list(row["themes"]),
             lead_text=row["lead_text"],
+            ingested_at=row["ingested_at"] or None,
         )
 
 

@@ -224,3 +224,42 @@ def test_sync_records_source_freshness(feed, tmp_path):
 )
 def test_quote_drops_form_headings(raw, starts):
     assert make_quote(raw).startswith(starts)
+
+
+# --- added_at -------------------------------------------------------------------
+
+
+def test_added_at_is_the_ingest_time_in_utc(feed, tmp_path):
+    src = tmp_path / "src.db"
+    write_source_db(
+        src,
+        [
+            report(1, ingested_at="2026-12-15T06:05:23.402633+00:00"),
+            report(2, ingested_at="2026-12-15T09:05:00+03:00"),
+            report(3, ingested_at="not a time"),
+        ],
+    )
+    sync(feed, src)
+    got = {k: v["added_at"] for k, v in cards(feed).items()}
+    assert got == {"1": "2026-12-15T06:05:23Z", "2": "2026-12-15T06:05:00Z", "3": None}
+
+
+def test_added_at_never_moves_once_set(feed, tmp_path):
+    src = tmp_path / "src.db"
+    write_source_db(src, [report(1, ingested_at="2026-12-15T06:00:00+00:00")])
+    sync(feed, src)
+    src.unlink()
+    # the source fetches the same report again later: it is not new to readers
+    write_source_db(src, [report(1, ingested_at="2026-12-18T06:00:00+00:00")])
+    result = sync(feed, src)
+    assert cards(feed)["1"]["added_at"] == "2026-12-15T06:00:00Z"
+    assert result.updated == 0
+
+
+def test_cards_from_before_added_at_get_it_once(feed, tmp_path):
+    src = tmp_path / "src.db"
+    write_source_db(src, [report(1, ingested_at="2026-12-15T06:00:00+00:00")])
+    sync(feed, src)
+    feed.execute("UPDATE cards SET added_at = NULL")
+    sync(feed, src)
+    assert cards(feed)["1"]["added_at"] == "2026-12-15T06:00:00Z"

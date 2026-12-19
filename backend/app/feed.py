@@ -5,6 +5,7 @@ import binascii
 import json
 import sqlite3
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 DEFAULT_LIMIT = 20
 MAX_LIMIT = 50
@@ -37,7 +38,7 @@ class Cursor:
 
 CARD_COLUMNS = """
     c.id, c.title, c.url, c.publisher, c.published_at, c.format_type, c.language,
-    c.quote, c.trust_label, c.license_policy, c.event_id, c.event_name,
+    c.quote, c.trust_label, c.license_policy, c.event_id, c.event_name, c.added_at,
     (SELECT COUNT(*) FROM likes l WHERE l.card_id = c.id) AS like_count,
     (SELECT s.text FROM summaries s WHERE s.card_id = c.id AND s.status = 'published')
         AS summary_text
@@ -50,6 +51,7 @@ def list_cards(
     countries: list[str] | None = None,
     themes: list[str] | None = None,
     since: str | None = None,
+    added_since: str | None = None,
     cursor: Cursor | None = None,
     limit: int = DEFAULT_LIMIT,
 ) -> tuple[list[dict], Cursor | None]:
@@ -73,6 +75,9 @@ def list_cards(
     if since:
         where.append("COALESCE(c.published_at, '') >= ?")
         params.append(since)
+    if added_since:
+        where.append("c.added_at >= ?")
+        params.append(added_since)
     if cursor:
         where.append(
             "(COALESCE(c.published_at, '') < ? OR (COALESCE(c.published_at, '') = ? AND c.id < ?))"
@@ -238,4 +243,39 @@ def to_public(card: dict) -> dict:
         "like_count": card["like_count"],
         "source_url": card["url"],
         "source_redirect": f"/r/{card['id']}",
+        "added_at": card["added_at"],
+    }
+
+
+# ---- Today -------------------------------------------------------------------------------
+
+# The source ingests once a day, so "today" is the last day and a bit: the strip must not
+# vanish in the hour between the next ingest and the sync that picks it up.
+TODAY_WINDOW = timedelta(hours=26)
+TODAY_TOP_COUNTRIES = 3
+
+
+def today_cutoff(now: datetime | None = None) -> str:
+    moment = (now or datetime.now(UTC)) - TODAY_WINDOW
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def today(conn: sqlite3.Connection, now: datetime | None = None) -> dict:
+    """How many reports arrived in the last day, and the countries with the most of them."""
+    cutoff = today_cutoff(now)
+    count, newest = conn.execute(
+        "SELECT COUNT(*), MAX(added_at) FROM cards WHERE added_at >= ?", [cutoff]
+    ).fetchone()
+    top = conn.execute(
+        """SELECT cc.iso3, MIN(cc.name) AS name, COUNT(DISTINCT c.id) AS n
+           FROM cards c JOIN card_countries cc ON cc.card_id = c.id
+           WHERE c.added_at >= ? AND cc.iso3 IS NOT NULL
+           GROUP BY cc.iso3 ORDER BY n DESC, name LIMIT ?""",
+        [cutoff, TODAY_TOP_COUNTRIES],
+    ).fetchall()
+    return {
+        "count": count,
+        "since": cutoff,
+        "newest_added_at": newest,
+        "countries": [{"iso3": r["iso3"], "name": r["name"], "count": r["n"]} for r in top],
     }
