@@ -70,9 +70,10 @@
 	const today = $derived(
 		activeCount === 0 && data.today && data.today.count > 0 ? data.today : null
 	);
-	// The notice counts arrivals, so it only shows on the full feed, where a refresh brings
-	// every one of them in. Date filters follow the report's own date, not its arrival.
-	const noticeOn = $derived(activeCount === 0);
+	// The notice counts arrivals, so it only shows where a refresh brings every one of them
+	// in: the full feed and the arrivals view. Date filters follow the report's own date.
+	const arrivalsOnly = $derived(activeCount === 1 && !!data.filters.arrived);
+	const noticeOn = $derived(activeCount === 0 || arrivalsOnly);
 	const newestLoaded = $derived(
 		data.today?.newest_added_at ??
 			cards.reduce<string | null>(
@@ -172,7 +173,8 @@
 	}
 
 	function applyFilters(next: Filters) {
-		localStorage.setItem(FILTERS_KEY, JSON.stringify(next));
+		// The arrivals view is a one-off from the Today strip: never restore it on a later visit.
+		localStorage.setItem(FILTERS_KEY, JSON.stringify({ ...next, arrived: undefined }));
 		void goto(feedUrl(next));
 	}
 
@@ -289,7 +291,7 @@
 		<button
 			type="button"
 			class="today"
-			onclick={() => applyFilters({ ...EMPTY_FILTERS, date: 'today' })}
+			onclick={() => applyFilters({ ...EMPTY_FILTERS, arrived: true })}
 		>
 			<span class="today-dot" aria-hidden="true"></span>
 			<span class="today-text">
@@ -312,6 +314,17 @@
 			</svg>
 		</button>
 	{/if}
+{/snippet}
+
+{#snippet arrivalsHead()}
+	<div class="today arrivals-head">
+		<span class="today-dot" aria-hidden="true"></span>
+		<span class="today-text">
+			<strong>Arrived in the last day</strong>
+			<span class="today-where">Newest arrivals first</span>
+		</span>
+		<button type="button" class="arrivals-all" onclick={clearFilters}>Show all</button>
+	</div>
 {/snippet}
 
 {#if arrived > 0 && noticeOn}
@@ -353,7 +366,13 @@
 				index={i}
 				hint={i === 0 && showHint}
 				isNew={arrivedSince(card, lastVisit)}
-				lead={i === 0 && today ? todayStrip : undefined}
+				lead={i === 0
+					? today
+						? todayStrip
+						: data.filters.arrived
+							? arrivalsHead
+							: undefined
+					: undefined}
 			/>
 		{/each}
 
@@ -454,6 +473,23 @@
 	}
 	.today:hover {
 		background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+	}
+	.arrivals-head,
+	.arrivals-head:hover {
+		background: color-mix(in srgb, var(--color-accent) 9%, transparent);
+		cursor: default;
+	}
+	.arrivals-all {
+		flex: none;
+		min-height: var(--tap);
+		margin: -0.5rem -0.5rem -0.5rem 0;
+		padding: 0 0.5rem;
+		border: 0;
+		background: none;
+		color: var(--color-accent);
+		font: inherit;
+		font-weight: 600;
+		cursor: pointer;
 	}
 	.today-dot {
 		flex: none;

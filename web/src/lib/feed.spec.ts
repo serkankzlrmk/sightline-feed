@@ -91,6 +91,15 @@ describe('date filter', () => {
 		});
 	});
 
+	it('asks for arrivals when the Today strip was tapped, and keeps it in the URL', () => {
+		const filters = { countries: [], theme: '', date: '' as const, arrived: true };
+		expect(backendQuery(filters, null, NOW)).toBe('new=true');
+		expect(filtersToParams(filters).toString()).toBe('new=1');
+		expect(filtersFromParams(new URLSearchParams('new=1')).arrived).toBe(true);
+		expect(filtersFromParams(new URLSearchParams('new=yes')).arrived).toBeUndefined();
+		expect(activeFilterCount(filters)).toBe(1);
+	});
+
 	it('sends no date for Any time', () => {
 		expect(backendQuery({ countries: [], theme: '', date: '' }, null, NOW)).toBe('');
 	});

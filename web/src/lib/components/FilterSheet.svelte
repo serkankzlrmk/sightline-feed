@@ -45,7 +45,7 @@
 	// Parent sets `open`; the native dialog handles focus, Escape and returning focus.
 	$effect(() => {
 		if (open && dialog && !dialog.open) {
-			draft = { countries: [...filters.countries], theme: filters.theme, date: filters.date };
+			draft = { ...filters, countries: [...filters.countries] };
 			search = '';
 			themeSearch = '';
 			dialog.showModal();
