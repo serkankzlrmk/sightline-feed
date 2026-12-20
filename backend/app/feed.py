@@ -45,17 +45,28 @@ CARD_COLUMNS = """
 """
 
 
+# The report's publication day in UTC. published_at may be a bare date or a timestamp with an
+# offset; date() normalises both to YYYY-MM-DD in UTC, and anything it cannot read falls back
+# to its first ten characters. Reports without a date never match a date filter.
+PUBLISHED_DAY = "COALESCE(date(c.published_at), substr(c.published_at, 1, 10), '')"
+
+
 def list_cards(
     conn: sqlite3.Connection,
     *,
     countries: list[str] | None = None,
     themes: list[str] | None = None,
     since: str | None = None,
+    before: str | None = None,
     added_since: str | None = None,
     cursor: Cursor | None = None,
     limit: int = DEFAULT_LIMIT,
 ) -> tuple[list[dict], Cursor | None]:
-    """One page of cards, newest first. Returns (cards, cursor for the next page or None)."""
+    """One page of cards, newest first. Returns (cards, cursor for the next page or None).
+
+    since / before: YYYY-MM-DD bounds on the report's own UTC publication day
+    (since inclusive, before exclusive). added_since: when the report reached us.
+    """
     limit = max(1, min(limit, MAX_LIMIT))
     where, params = [], []
     if countries:
@@ -73,8 +84,11 @@ def list_cards(
         )
         params += themes
     if since:
-        where.append("COALESCE(c.published_at, '') >= ?")
+        where.append(f"{PUBLISHED_DAY} >= ?")
         params.append(since)
+    if before:
+        where.append(f"{PUBLISHED_DAY} < ?")
+        params.append(before)
     if added_since:
         where.append("c.added_at >= ?")
         params.append(added_since)

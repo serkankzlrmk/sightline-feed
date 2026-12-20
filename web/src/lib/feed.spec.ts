@@ -8,7 +8,8 @@ import {
 	filtersFromParams,
 	filtersToParams,
 	formatDate,
-	sinceDate,
+	dateRange,
+	DATE_OPTIONS,
 	addedLabel,
 	publishedPhrase,
 	todayCountries,
@@ -38,12 +39,33 @@ describe('filters in the URL', () => {
 	});
 });
 
-describe('sinceDate', () => {
-	it('maps presets to whole UTC days', () => {
-		expect(sinceDate('', NOW)).toBeNull();
-		expect(sinceDate('today', NOW)).toBeNull(); // arrival-based, see backendQuery
-		expect(sinceDate('3d', NOW)).toBe('2026-12-14');
-		expect(sinceDate('week', NOW)).toBe('2026-12-10');
+describe('date filter', () => {
+	// NOW is 2026-12-16 18:00 UTC.
+	it('lists the options in order, Any time last', () => {
+		expect(DATE_OPTIONS.map((o) => o.label)).toEqual([
+			'Today',
+			'Yesterday',
+			'Past 3 days',
+			'Past week',
+			'Any time'
+		]);
+	});
+
+	it('maps each option to whole UTC publication days', () => {
+		expect(dateRange('today', NOW)).toEqual({ since: '2026-12-16', before: null });
+		expect(dateRange('yesterday', NOW)).toEqual({ since: '2026-12-15', before: '2026-12-16' });
+		expect(dateRange('3d', NOW)).toEqual({ since: '2026-12-14', before: null });
+		expect(dateRange('week', NOW)).toEqual({ since: '2026-12-10', before: null });
+		expect(dateRange('', NOW)).toBeNull();
+	});
+
+	it('uses the UTC day, even just after midnight UTC', () => {
+		const justAfter = new Date('2027-01-01T00:05:00Z');
+		expect(dateRange('today', justAfter)).toEqual({ since: '2027-01-01', before: null });
+		expect(dateRange('yesterday', justAfter)).toEqual({
+			since: '2026-12-31',
+			before: '2027-01-01'
+		});
 	});
 
 	it('builds the backend query', () => {
@@ -56,9 +78,27 @@ describe('sinceDate', () => {
 		});
 	});
 
-	it('asks for newly arrived reports for New today', () => {
+	it('asks for reports dated today, not reports that arrived today', () => {
 		const q = backendQuery({ countries: [], theme: '', date: 'today' }, null, NOW);
-		expect(Object.fromEntries(new URLSearchParams(q))).toEqual({ new: 'true' });
+		expect(Object.fromEntries(new URLSearchParams(q))).toEqual({ since: '2026-12-16' });
+	});
+
+	it('bounds Yesterday on both sides', () => {
+		const q = backendQuery({ countries: [], theme: '', date: 'yesterday' }, null, NOW);
+		expect(Object.fromEntries(new URLSearchParams(q))).toEqual({
+			since: '2026-12-15',
+			before: '2026-12-16'
+		});
+	});
+
+	it('sends no date for Any time', () => {
+		expect(backendQuery({ countries: [], theme: '', date: '' }, null, NOW)).toBe('');
+	});
+
+	it('keeps old links working', () => {
+		expect(filtersFromParams(new URLSearchParams('date=today')).date).toBe('today');
+		expect(filtersFromParams(new URLSearchParams('date=yesterday')).date).toBe('yesterday');
+		expect(filtersFromParams(new URLSearchParams('date=new')).date).toBe('');
 	});
 });
 

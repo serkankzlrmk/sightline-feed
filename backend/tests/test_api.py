@@ -187,3 +187,66 @@ def test_items_by_ids_rejects_bad_input(client):
     too_many = ",".join(str(i) for i in range(1, 202))
     assert client.get("/feed/v1/items", params={"ids": too_many}).status_code == 422
     assert client.get("/feed/v1/items", params={"ids": ""}).json() == {"cards": []}
+
+
+# ---- Date filter: the report's own UTC day, not when it reached us ------------------------
+
+TODAY, YESTERDAY = "2026-12-19", "2026-12-18"
+FETCHED_TODAY = "2026-12-19T06:05:00+00:00"
+
+DATED = [
+    # Dated yesterday, fetched today: belongs to Yesterday, not Today.
+    report(1, date=YESTERDAY, ingested_at=FETCHED_TODAY),
+    report(2, date=TODAY, ingested_at=FETCHED_TODAY),
+    # A timestamp late on 18 Dec in New York is 19 Dec in UTC.
+    report(3, date="2026-12-18T23:30:00-05:00", ingested_at=FETCHED_TODAY),
+    report(4, date="2026-12-18T09:00:00+00:00", ingested_at=FETCHED_TODAY),
+    report(5, date="2026-12-17", ingested_at="2026-12-17T12:05:00+00:00"),
+    report(6, date="2026-12-13", ingested_at="2026-12-13T12:05:00+00:00"),
+    report(7, date="2026-12-12", ingested_at="2026-12-12T12:05:00+00:00"),
+    report(8, date=None, ingested_at=FETCHED_TODAY),
+]
+
+
+@pytest.fixture
+def dated(tmp_path, monkeypatch):
+    src, db = tmp_path / "src.db", tmp_path / "feed.db"
+    write_source_db(src, DATED)
+    monkeypatch.setattr(main.settings, "source_db_path", src)
+    monkeypatch.setattr(main.settings, "db_path", db)
+    with TestClient(main.app, follow_redirects=False) as c:
+        conn = connect(db)
+        sync(conn, src)
+        conn.close()
+        yield c
+
+
+def dated_ids(client, **params):
+    body = client.get("/feed/v1", params=params).json()
+    return sorted(source_ids(client, body), key=int)
+
+
+def test_today_is_reports_dated_today(dated):
+    assert dated_ids(dated, since=TODAY) == ["2", "3"]
+
+
+def test_yesterday_is_exactly_yesterday(dated):
+    assert dated_ids(dated, since=YESTERDAY, before=TODAY) == ["1", "4"]
+
+
+def test_fetched_today_but_dated_yesterday_is_not_today(dated):
+    assert "1" not in dated_ids(dated, since=TODAY)
+    assert "1" in dated_ids(dated, since=YESTERDAY, before=TODAY)
+
+
+def test_past_3_days_and_week_include_today(dated):
+    assert dated_ids(dated, since="2026-12-17") == ["1", "2", "3", "4", "5"]
+    assert dated_ids(dated, since="2026-12-13") == ["1", "2", "3", "4", "5", "6"]
+
+
+def test_any_time_has_no_date_filter(dated):
+    assert dated_ids(dated) == [str(i) for i in range(1, 9)]
+
+
+def test_bad_before_is_rejected(dated):
+    assert dated.get("/feed/v1", params={"before": "today"}).status_code == 422

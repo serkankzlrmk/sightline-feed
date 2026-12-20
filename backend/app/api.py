@@ -53,17 +53,17 @@ def parse_themes(raw: str | None) -> list[str] | None:
     return names or None
 
 
-def parse_since(raw: str | None) -> str | None:
+def parse_day(raw: str | None, name: str = "since") -> str | None:
     if not raw:
         return None
     try:
         return date.fromisoformat(raw).isoformat()
     except ValueError as exc:
-        raise HTTPException(422, "since must be a date: YYYY-MM-DD") from exc
+        raise HTTPException(422, f"{name} must be a date: YYYY-MM-DD") from exc
 
 
 def feed_page(
-    db, response, *, countries, since, cursor, limit, themes=None, added_since=None
+    db, response, *, countries, since, cursor, limit, themes=None, before=None, added_since=None
 ) -> dict:
     try:
         position = feed.Cursor.decode(cursor) if cursor else None
@@ -74,6 +74,7 @@ def feed_page(
         countries=countries,
         themes=themes,
         since=since,
+        before=before,
         added_since=added_since,
         cursor=position,
         limit=limit,
@@ -96,6 +97,7 @@ def get_feed(
     country: str | None = None,
     theme: str | None = None,
     since: str | None = None,
+    before: str | None = None,
     new: bool = False,
     cursor: str | None = None,
     limit: Limit = feed.DEFAULT_LIMIT,
@@ -103,7 +105,8 @@ def get_feed(
     """Chronological feed, newest first.
 
     country: comma-separated ISO3 codes. theme: comma-separated theme names.
-    since: YYYY-MM-DD (publication dates have no time, so filters are day-based).
+    since / before: YYYY-MM-DD, on the report's own UTC publication day (since inclusive,
+    before exclusive), so ?since=D&before=D+1 is exactly day D.
     new: only reports that arrived in the last day (see /feed/v1/today).
     """
     return feed_page(
@@ -111,7 +114,8 @@ def get_feed(
         response,
         countries=parse_countries(country),
         themes=parse_themes(theme),
-        since=parse_since(since),
+        since=parse_day(since),
+        before=parse_day(before, "before"),
         added_since=feed.today_cutoff() if new else None,
         cursor=cursor,
         limit=limit,
