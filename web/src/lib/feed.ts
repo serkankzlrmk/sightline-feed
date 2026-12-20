@@ -68,7 +68,13 @@ export const DATE_OPTIONS = [
 
 export type DateValue = (typeof DATE_OPTIONS)[number]['value'];
 
-export type Filters = { countries: string[]; theme: string; date: DateValue };
+export type Filters = {
+	countries: string[];
+	theme: string;
+	date: DateValue;
+	/** Only reports that reached us in the last day: where the Today strip leads. */
+	arrived?: boolean;
+};
 
 export const EMPTY_FILTERS: Filters = { countries: [], theme: '', date: '' };
 
@@ -83,7 +89,8 @@ export function filtersFromParams(params: URLSearchParams): Filters {
 	return {
 		countries: [...new Set(countries)],
 		theme: (params.get('theme') ?? '').trim(),
-		date: DATE_OPTIONS.some((o) => o.value === date) ? (date as DateValue) : ''
+		date: DATE_OPTIONS.some((o) => o.value === date) ? (date as DateValue) : '',
+		...(params.get('new') === '1' ? { arrived: true } : {})
 	};
 }
 
@@ -92,11 +99,17 @@ export function filtersToParams(filters: Filters): URLSearchParams {
 	if (filters.countries.length) params.set('country', filters.countries.join(','));
 	if (filters.theme) params.set('theme', filters.theme);
 	if (filters.date) params.set('date', filters.date);
+	if (filters.arrived) params.set('new', '1');
 	return params;
 }
 
 export function activeFilterCount(filters: Filters): number {
-	return filters.countries.length + (filters.theme ? 1 : 0) + (filters.date ? 1 : 0);
+	return (
+		filters.countries.length +
+		(filters.theme ? 1 : 0) +
+		(filters.date ? 1 : 0) +
+		(filters.arrived ? 1 : 0)
+	);
 }
 
 function utcDay(now: Date, daysBack: number): string {
@@ -129,6 +142,7 @@ export function backendQuery(filters: Filters, cursor?: string | null, now?: Dat
 	const range = dateRange(filters.date, now);
 	if (range) params.set('since', range.since);
 	if (range?.before) params.set('before', range.before);
+	if (filters.arrived) params.set('new', 'true');
 	if (cursor) params.set('cursor', cursor);
 	return params.toString();
 }
