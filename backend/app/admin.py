@@ -108,6 +108,85 @@ def remove(conn: sqlite3.Connection, card_id: int) -> bool:
     )
 
 
+# ---- Broken sources & failed summaries ----------------------------------------------------
+
+
+def broken_cards(conn: sqlite3.Connection, limit: int = 100) -> list[dict]:
+    """Cards with removed/404 sources, reader broken-link reports, or failed summaries."""
+    rows = conn.execute(
+        """SELECT c.id AS card_id, c.title, c.publisher, c.url, c.published_at,
+                  c.source_status, c.source_checked_at, c.hidden,
+                  s.status AS summary_status, s.error AS summary_error,
+                  (SELECT COUNT(*) FROM broken_reports br WHERE br.card_id = c.id)
+                      AS broken_reports
+           FROM cards c
+           LEFT JOIN summaries s ON s.card_id = c.id
+           WHERE c.source_status = 'removed'
+              OR c.hidden = 1
+              OR s.status = 'failed'
+              OR EXISTS (SELECT 1 FROM broken_reports br WHERE br.card_id = c.id)
+           ORDER BY c.hidden ASC,
+                    (c.source_status = 'removed') DESC,
+                    broken_reports DESC,
+                    c.id DESC
+           LIMIT ?""",
+        [limit],
+    ).fetchall()
+    return [
+        {
+            "card_id": r["card_id"],
+            "title": r["title"],
+            "publisher": r["publisher"],
+            "url": r["url"],
+            "published_at": r["published_at"],
+            "source_status": r["source_status"],
+            "source_checked_at": r["source_checked_at"],
+            "hidden": bool(r["hidden"]),
+            "has_summary": r["summary_status"] == "published",
+            "summary_status": r["summary_status"],
+            "summary_error": r["summary_error"],
+            "broken_reports": r["broken_reports"],
+        }
+        for r in rows
+    ]
+
+
+def hide_card(conn: sqlite3.Connection, card_id: int) -> bool:
+    """Hide a card from the public feed (keeps row so it can be restored later)."""
+    return bool(conn.execute("UPDATE cards SET hidden = 1 WHERE id = ?", [card_id]).rowcount)
+
+
+def mark_source_removed(conn: sqlite3.Connection, card_id: int) -> bool:
+    """Keep the card (and any published AI summary), but mark its source as removed."""
+    return bool(
+        conn.execute(
+            """UPDATE cards SET source_status = 'removed', source_checked_at = ?, hidden = 0
+               WHERE id = ?""",
+            [_now(), card_id],
+        ).rowcount
+    )
+
+
+def restore_card(conn: sqlite3.Connection, card_id: int) -> bool:
+    """Unhide a card, reset its source status to ok, and clear reader broken-link reports."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        updated = conn.execute(
+            """UPDATE cards SET hidden = 0, source_status = 'ok', source_checked_at = NULL
+               WHERE id = ?""",
+            [card_id],
+        ).rowcount
+        if not updated:
+            conn.execute("ROLLBACK")
+            return False
+        conn.execute("DELETE FROM broken_reports WHERE card_id = ?", [card_id])
+        conn.execute("COMMIT")
+        return True
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
+
 # ---- Notifications ------------------------------------------------------------------------
 
 

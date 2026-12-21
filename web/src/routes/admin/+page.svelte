@@ -13,6 +13,20 @@
 		notes: string[];
 		flagged_at: string;
 	};
+	type BrokenCard = {
+		card_id: number;
+		title: string;
+		publisher: string | null;
+		url: string;
+		published_at: string | null;
+		source_status: 'ok' | 'removed';
+		source_checked_at: string | null;
+		hidden: boolean;
+		has_summary: boolean;
+		summary_status: string | null;
+		summary_error: string | null;
+		broken_reports: number;
+	};
 	type Note = {
 		id: number;
 		kind: string;
@@ -40,6 +54,7 @@
 	let loginError = $state('');
 
 	let flagged = $state<Flagged[]>([]);
+	let broken = $state<BrokenCard[]>([]);
 	let notes = $state<Note[]>([]);
 	let switches = $state<Switches>({ auto_digest: false, auto_country_alerts: false });
 	let countries = $state<FilterOptions['countries']>([]);
@@ -95,10 +110,28 @@
 	}
 
 	async function refresh() {
-		const [f, n, s] = await Promise.all([api('flagged'), api('notifications'), api('switches')]);
+		const [f, b, n, s] = await Promise.all([
+			api('flagged'),
+			api('broken'),
+			api('notifications'),
+			api('switches')
+		]);
 		flagged = ((await f.json()) as { items: Flagged[] }).items;
+		broken = ((await b.json()) as { items: BrokenCard[] }).items;
 		notes = ((await n.json()) as { items: Note[] }).items;
 		switches = (await s.json()) as Switches;
+	}
+
+	async function actBroken(item: BrokenCard, action: 'hide' | 'mark_removed' | 'restore') {
+		const res = await api(`broken/${item.card_id}/${action}`, { method: 'POST' });
+		message = res.ok
+			? {
+					hide: 'Card hidden from the feed.',
+					mark_removed: 'Card kept with a "source removed" notice.',
+					restore: 'Card restored to the feed.'
+				}[action]
+			: 'That did not work. Refresh and try again.';
+		await refresh();
 	}
 
 	async function act(item: Flagged, action: 'restore' | 'regenerate' | 'remove') {
@@ -296,6 +329,46 @@
 						<button type="button" class="danger" onclick={() => act(item, 'remove')}>
 							Remove for good
 						</button>
+					</div>
+				</article>
+			{/each}
+		</section>
+
+		<section class="panel">
+			<h2>Broken sources & failed summaries <span class="count">{broken.length}</span></h2>
+			{#if broken.length === 0}
+				<p class="hint">
+					All clear. Cards appear here when a summary fails or readers report a broken source link.
+				</p>
+			{/if}
+			{#each broken as item (item.card_id)}
+				<article class="flag">
+					<h3>
+						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- external report -->
+						<a href={item.url} rel="noopener" target="_blank">{item.title}</a>
+					</h3>
+					<p class="meta">
+						{item.publisher ?? 'Unknown publisher'} · #{item.card_id}
+						{#if item.source_status === 'removed'}· <strong>Source 404/removed</strong>{/if}
+						{#if item.broken_reports > 0}· {item.broken_reports} broken report(s){/if}
+						{#if item.summary_status === 'failed'}· Summary failed{item.summary_error
+								? ` (${item.summary_error})`
+								: ''}{/if}
+						{#if item.has_summary}· Has AI summary{/if}
+						{#if item.hidden}· <strong>Hidden</strong>{/if}
+					</p>
+					<div class="actions">
+						{#if !item.hidden}
+							<button type="button" class="danger" onclick={() => actBroken(item, 'hide')}>
+								Hide from feed
+							</button>
+						{/if}
+						{#if item.source_status !== 'removed' || item.hidden}
+							<button type="button" onclick={() => actBroken(item, 'mark_removed')}>
+								Keep with "Source removed" note
+							</button>
+						{/if}
+						<button type="button" onclick={() => actBroken(item, 'restore')}> Restore </button>
 					</div>
 				</article>
 			{/each}

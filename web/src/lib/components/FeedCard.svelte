@@ -51,6 +51,9 @@
 	let notice = $state('');
 	// Stored key facts open right away; otherwise the reader can tap to generate them.
 	let capsule = $derived<Capsule | null>(card.summary);
+	let sourceStatus = $derived<'ok' | 'removed'>(card.source_status ?? 'ok');
+	let openedSource = $state(false);
+	let brokenState = $state<'idle' | 'sending' | 'sent'>('idle');
 	let summaryState = $state<'idle' | 'loading' | 'failed' | 'quota' | 'busy'>('idle');
 	let userFactsToggle = $state<boolean | null>(null);
 	const showFacts = $derived(userFactsToggle ?? Boolean(capsule));
@@ -72,12 +75,36 @@
 	}
 
 	function sourceOpened() {
+		openedSource = true;
 		rememberOpen(card.id);
 		fetch(`/api/opened/${card.id}`, {
 			method: 'POST',
 			headers: { 'x-device-id': deviceId() },
 			keepalive: true
 		}).catch(() => {});
+	}
+
+	async function reportBroken() {
+		if (brokenState !== 'idle') return;
+		brokenState = 'sending';
+		try {
+			const res = await fetch(`/api/broken/${card.id}`, {
+				method: 'POST',
+				headers: { 'x-device-id': deviceId() }
+			});
+			if (!res.ok) throw new Error(String(res.status));
+			const body = (await res.json()) as { source_status?: 'ok' | 'removed' };
+			brokenState = 'sent';
+			if (body.source_status === 'removed') {
+				sourceStatus = 'removed';
+				say('Confirmed: source was removed by the publisher.');
+			} else {
+				say('Thanks — flagged for review.');
+			}
+		} catch {
+			brokenState = 'idle';
+			say('Could not send report. Try again.');
+		}
 	}
 
 	async function sendVerdict(verdict: 'correct' | 'wrong') {
@@ -209,6 +236,7 @@
 					return;
 				}
 				if (body.status !== 'generating') {
+					if (body.source_status === 'removed') sourceStatus = 'removed';
 					summaryState =
 						body.status === 'quota' ? 'quota' : body.status === 'busy' ? 'busy' : 'failed';
 					return;
@@ -316,6 +344,25 @@
 				</p>
 			{/if}
 
+			{#if sourceStatus === 'removed'}
+				<p class="source-removed" role="status">
+					Original source was removed by the publisher.
+					{#if capsule}Saved key facts remain available below.{/if}
+				</p>
+			{:else if openedSource && brokenState !== 'sent'}
+				<p class="broken-prompt">
+					Link didn't open?
+					<button
+						type="button"
+						class="text-button"
+						disabled={brokenState === 'sending'}
+						onclick={reportBroken}
+					>
+						Report broken source
+					</button>
+				</p>
+			{/if}
+
 			<!-- Editorial underline tabs: fixed above the body so nothing shifts on switch. -->
 			{#if card.summary_available}
 				<div class="tabs" aria-live="polite">
@@ -323,9 +370,23 @@
 						<p class="quiet-note">
 							{summaryState === 'busy'
 								? 'Too many requests from here. Try again in a few minutes.'
-								: 'Summary unavailable right now.'}
+								: sourceStatus === 'removed'
+									? 'Summary unavailable — source was removed.'
+									: 'Summary unavailable right now.'}
 						</p>
-						<button type="button" class="text-button" onclick={summarize}>Try again</button>
+						{#if sourceStatus !== 'removed'}
+							<button type="button" class="text-button" onclick={summarize}>Try again</button>
+							{#if brokenState !== 'sent'}
+								<button
+									type="button"
+									class="text-button"
+									disabled={brokenState === 'sending'}
+									onclick={reportBroken}
+								>
+									Broken link?
+								</button>
+							{/if}
+						{/if}
 					{:else if summaryState === 'quota' && !capsule}
 						<p class="quiet-note">
 							Summaries are paused for this month. The original report is one tap away.
@@ -443,18 +504,25 @@
 		<div class="dock">
 			<div class="rail">
 				{#if card.source_url}
-					<a
-						class="rail-btn"
-						href={sourceHref}
-						data-sveltekit-reload
-						rel="noopener"
-						target="_blank"
-						onclick={sourceOpened}
-					>
-						<img class="rail-3d" src="/brand/icons/document.webp" alt="" width="34" height="34" />
-						<span class="rail-label" aria-hidden="true">Source</span>
-						<span class="visually-hidden">Open original source (opens in a new tab)</span>
-					</a>
+					{#if sourceStatus === 'removed'}
+						<span class="rail-btn rail-muted" aria-label="Original source removed by publisher">
+							<img class="rail-3d" src="/brand/icons/document.webp" alt="" width="34" height="34" />
+							<span class="rail-label" aria-hidden="true">Removed</span>
+						</span>
+					{:else}
+						<a
+							class="rail-btn"
+							href={sourceHref}
+							data-sveltekit-reload
+							rel="noopener"
+							target="_blank"
+							onclick={sourceOpened}
+						>
+							<img class="rail-3d" src="/brand/icons/document.webp" alt="" width="34" height="34" />
+							<span class="rail-label" aria-hidden="true">Source</span>
+							<span class="visually-hidden">Open original source (opens in a new tab)</span>
+						</a>
+					{/if}
 				{/if}
 
 				<button
@@ -977,5 +1045,27 @@
 				transform: translateY(-4px);
 			}
 		}
+	}
+	.source-removed {
+		margin: var(--space-3) 0 0;
+		padding: var(--space-2) var(--space-3);
+		border-left: 2.5px solid var(--color-ember);
+		border-radius: 4px;
+		background: color-mix(in srgb, var(--color-ember) 8%, transparent);
+		font-size: 0.875rem;
+		line-height: 1.4;
+		color: var(--color-secondary);
+	}
+	.broken-prompt {
+		margin: var(--space-2) 0 0;
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		font-size: 0.8125rem;
+		color: var(--color-muted);
+	}
+	.rail-muted {
+		opacity: 0.45;
+		pointer-events: none;
 	}
 </style>

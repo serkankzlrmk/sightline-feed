@@ -9,6 +9,7 @@ export type SummaryResult = {
 	status:
 		'none' | 'generating' | 'published' | 'failed' | 'in_review' | 'quota' | 'unavailable' | 'busy';
 	capsule: Capsule | null;
+	source_status?: 'ok' | 'removed';
 };
 
 export type Card = {
@@ -29,6 +30,7 @@ export type Card = {
 	summary: Capsule | null;
 	source_url: string | null;
 	source_redirect: string;
+	source_status?: 'ok' | 'removed';
 	/** When the report reached Sightline (UTC); null for cards from before this was kept. */
 	added_at: string | null;
 };

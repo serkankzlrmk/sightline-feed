@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from app import admin, feed, limits, summaries, verdicts, voters
+from app import admin, feed, limits, source_health, summaries, verdicts, voters
 from app.config import get_settings
 from app.db import connect
 
@@ -280,6 +280,17 @@ def source_opened(
     return Response(status_code=204)
 
 
+@router.post("/feed/v1/items/{card_id}/broken")
+def report_broken_source(
+    card_id: int, db: Db, request: Request, x_device_id: Annotated[str | None, Header()] = None
+) -> dict:
+    """Reader reported the source link as broken/404; record and run a lazy HEAD check."""
+    _existing_card(db, card_id)
+    voter = _voter(x_device_id)
+    limits.check("broken", request, voter)
+    return source_health.report_broken(db, card_id, voter)
+
+
 class VerdictIn(BaseModel):
     verdict: Literal["correct", "wrong"]
     note: str | None = Field(default=None, max_length=1000)
@@ -340,6 +351,12 @@ def make_summary(
         return JSONResponse({"status": "quota", "capsule": None}, 503, headers=no_store)
     except summaries.SummaryError:
         return JSONResponse({"status": "unavailable", "capsule": None}, 503, headers=no_store)
+    if result.get("status") == "failed":
+        try:
+            if source_health.lazy_check_source(db, card_id) == "removed":
+                result = {**result, "source_status": "removed"}
+        except Exception:
+            pass
     return JSONResponse(result, headers=no_store)
 
 
@@ -413,6 +430,25 @@ def admin_send(payload: NotificationIn, _: Admin, db: Db) -> dict:
         audience=payload.audience,
         country=payload.country,
     )
+
+
+@router.get("/admin/v1/broken")
+def admin_broken(_: Admin, db: Db) -> dict:
+    return {"items": admin.broken_cards(db)}
+
+
+@router.post("/admin/v1/broken/{card_id}/{action}", status_code=204)
+def admin_broken_action(
+    card_id: int, action: Literal["hide", "mark_removed", "restore"], _: Admin, db: Db
+) -> Response:
+    done = {
+        "hide": admin.hide_card,
+        "mark_removed": admin.mark_source_removed,
+        "restore": admin.restore_card,
+    }[action](db, card_id)
+    if not done:
+        raise HTTPException(404, "nothing to change")
+    return Response(status_code=204)
 
 
 @router.get("/admin/v1/switches")

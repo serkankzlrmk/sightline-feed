@@ -16,6 +16,7 @@ RULES: dict[str, tuple[int, int]] = {
     "like": (60, 60),
     "opened": (120, 3600),
     "verdict": (30, 3600),
+    "broken": (20, 3600),
     "summary": (20, 3600),  # new generations only; stored capsules are free
     "feedback": (5, 3600),
     "admin": (2, 3600),  # failed admin logins only: 10 per IP per hour

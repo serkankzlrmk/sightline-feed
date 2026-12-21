@@ -39,6 +39,7 @@ class Cursor:
 CARD_COLUMNS = """
     c.id, c.title, c.url, c.publisher, c.published_at, c.format_type, c.language,
     c.quote, c.trust_label, c.license_policy, c.event_id, c.event_name, c.added_at,
+    c.source_status,
     (SELECT COUNT(*) FROM likes l WHERE l.card_id = c.id) AS like_count,
     (SELECT s.text FROM summaries s WHERE s.card_id = c.id AND s.status = 'published')
         AS summary_text
@@ -68,7 +69,7 @@ def list_cards(
     (since inclusive, before exclusive). added_since: when the report reached us.
     """
     limit = max(1, min(limit, MAX_LIMIT))
-    where, params = [], []
+    where, params = ["c.hidden = 0"], []
     if countries:
         marks = ", ".join("?" * len(countries))
         where.append(
@@ -158,21 +159,23 @@ def filter_options(conn: sqlite3.Connection, countries: list[str] | None = None)
     panel never offers a theme that would return nothing.
     """
     all_countries = conn.execute(
-        """SELECT iso3, MIN(name) AS name, COUNT(DISTINCT card_id) AS count
-           FROM card_countries WHERE iso3 IS NOT NULL
-           GROUP BY iso3 ORDER BY name"""
+        """SELECT cc.iso3, MIN(cc.name) AS name, COUNT(DISTINCT cc.card_id) AS count
+           FROM card_countries cc JOIN cards c ON c.id = cc.card_id
+           WHERE cc.iso3 IS NOT NULL AND c.hidden = 0
+           GROUP BY cc.iso3 ORDER BY name"""
     ).fetchall()
-    where, params = "", []
+    where, params = "WHERE c.hidden = 0", []
     if countries:
         marks = ", ".join("?" * len(countries))
-        where = (
-            "WHERE EXISTS (SELECT 1 FROM card_countries cc "
+        where += (
+            " AND EXISTS (SELECT 1 FROM card_countries cc "
             f"WHERE cc.card_id = ct.card_id AND cc.iso3 IN ({marks}))"
         )
         params = countries
     themes = conn.execute(
-        f"""SELECT name, COUNT(*) AS count FROM card_themes ct {where}
-            GROUP BY name ORDER BY count DESC, name""",
+        f"""SELECT ct.name, COUNT(*) AS count
+            FROM card_themes ct JOIN cards c ON c.id = ct.card_id {where}
+            GROUP BY ct.name ORDER BY count DESC, ct.name""",
         params,
     ).fetchall()
     return {"countries": [dict(r) for r in all_countries], "themes": [dict(r) for r in themes]}
@@ -257,6 +260,7 @@ def to_public(card: dict) -> dict:
         "like_count": card["like_count"],
         "source_url": card["url"],
         "source_redirect": f"/r/{card['id']}",
+        "source_status": card.get("source_status", "ok"),
         "added_at": card["added_at"],
     }
 
@@ -282,19 +286,19 @@ def today(conn: sqlite3.Connection, now: datetime | None = None, after: str | No
     """
     cutoff = today_cutoff(now)
     count, newest = conn.execute(
-        "SELECT COUNT(*), MAX(added_at) FROM cards WHERE added_at >= ?", [cutoff]
+        "SELECT COUNT(*), MAX(added_at) FROM cards WHERE hidden = 0 AND added_at >= ?", [cutoff]
     ).fetchone()
     top = conn.execute(
         """SELECT cc.iso3, MIN(cc.name) AS name, COUNT(DISTINCT c.id) AS n
            FROM cards c JOIN card_countries cc ON cc.card_id = c.id
-           WHERE c.added_at >= ? AND cc.iso3 IS NOT NULL
+           WHERE c.hidden = 0 AND c.added_at >= ? AND cc.iso3 IS NOT NULL
            GROUP BY cc.iso3 ORDER BY n DESC, name LIMIT ?""",
         [cutoff, TODAY_TOP_COUNTRIES],
     ).fetchall()
     after_count = None
     if after:
         after_count = conn.execute(
-            "SELECT COUNT(*) FROM cards WHERE added_at > ?", [after]
+            "SELECT COUNT(*) FROM cards WHERE hidden = 0 AND added_at > ?", [after]
         ).fetchone()[0]
     return {
         "count": count,
