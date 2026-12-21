@@ -11,10 +11,12 @@ const config: CapacitorConfig = {
 	backgroundColor: '#f8f7f4',
 	ios: {
 		contentInset: 'automatic',
-		backgroundColor: '#f8f7f4'
+		backgroundColor: '#f8f7f4',
+		allowsLinkPreview: false
 	},
 	android: {
-		backgroundColor: '#f8f7f4'
+		backgroundColor: '#f8f7f4',
+		allowMixedContent: false
 	},
 	plugins: {
 		SplashScreen: {

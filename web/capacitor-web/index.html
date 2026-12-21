@@ -61,10 +61,28 @@
 		<main>
 			<h1>Sightline Feed</h1>
 			<p>You appear to be offline. Connect to the internet to load the latest reports.</p>
-			<!-- The app shows this page after the server address failed to load; going back retries it. -->
-			<button type="button" onclick="history.length > 1 ? history.back() : location.reload()">
-				Try again
-			</button>
+			<!-- Retry navigating directly to the live feed; also auto-retry when connectivity returns. -->
+			<button id="retry" type="button">Try again</button>
+			<p id="status" style="display: none; font-size: 0.85rem; margin-top: 0.25rem"></p>
 		</main>
+		<script>
+			const FEED_URL = 'https://feed.sightlinehumanitarian.com';
+			const btn = document.getElementById('retry');
+			const statusEl = document.getElementById('status');
+
+			function retry() {
+				if (navigator.onLine === false) {
+					statusEl.textContent = 'Still offline. Check your connection and try again.';
+					statusEl.style.display = 'block';
+					return;
+				}
+				statusEl.textContent = 'Connecting…';
+				statusEl.style.display = 'block';
+				window.location.replace(FEED_URL);
+			}
+
+			btn.addEventListener('click', retry);
+			window.addEventListener('online', () => window.location.replace(FEED_URL));
+		</script>
 	</body>
 </html>

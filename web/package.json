@@ -19,6 +19,7 @@
 		"test:unit": "vitest",
 		"test": "npm run test:unit -- --run",
 		"cap:sync": "cap sync",
+		"cap:sync:prod": "CAP_SERVER_URL=https://feed.sightlinehumanitarian.com cap sync",
 		"cap:ios": "cap open ios",
 		"cap:android": "cap open android",
 		"cap:assets": "capacitor-assets generate --iconBackgroundColor '#f8f7f4' --splashBackgroundColor '#f8f7f4'"
